@@ -28,7 +28,8 @@ class WarehouseRowFifo
      */
     public static function usedPalletsPerRow(int $warehouseId, ?int $ignoreStockInId = null, array $ignoreItemIds = []): array
     {
-        $query = StockInItem::where('warehouse_id', $warehouseId)
+        $query = StockInItem::with('product')
+            ->where('warehouse_id', $warehouseId)
             ->where('balance_quantity', '>', 0)
             ->whereNotNull('warehouse_row_id');
 
@@ -98,21 +99,27 @@ class WarehouseRowFifo
         int $capacity, 
         array $simulatedOccupied = [], 
         ?int $ignoreStockInId = null, 
-        array $ignoreItemIds = []
+        array $ignoreItemIds = [],
+        $preloadedItems = null
     ): array {
-        $query = StockInItem::where('warehouse_row_id', $rowId)
-            ->where('balance_quantity', '>', 0)
-            ->whereNotNull('pallet_start')
-            ->where('pallets_used', '>', 0);
+        if ($preloadedItems !== null) {
+            $items = $preloadedItems;
+        } else {
+            $query = StockInItem::with('product')
+                ->where('warehouse_row_id', $rowId)
+                ->where('balance_quantity', '>', 0)
+                ->whereNotNull('pallet_start')
+                ->where('pallets_used', '>', 0);
 
-        if ($ignoreStockInId) {
-            $query->where('stock_in_id', '!=', $ignoreStockInId);
-        }
-        if (!empty($ignoreItemIds)) {
-            $query->whereNotIn('id', $ignoreItemIds);
-        }
+            if ($ignoreStockInId) {
+                $query->where('stock_in_id', '!=', $ignoreStockInId);
+            }
+            if (!empty($ignoreItemIds)) {
+                $query->whereNotIn('id', $ignoreItemIds);
+            }
 
-        $items = $query->get();
+            $items = $query->get();
+        }
 
         $occupied = [];
         if (isset($simulatedOccupied[$rowId]) && is_array($simulatedOccupied[$rowId])) {
@@ -235,6 +242,22 @@ class WarehouseRowFifo
 
             if ($allRows->isEmpty()) continue;
 
+            // Preload all active items for this warehouse in ONE query with product eagerly loaded
+            $itemsQuery = StockInItem::with('product')
+                ->where('warehouse_id', $wh->id)
+                ->where('balance_quantity', '>', 0)
+                ->whereNotNull('pallet_start')
+                ->where('pallets_used', '>', 0);
+
+            if ($ignoreStockInId) {
+                $itemsQuery->where('stock_in_id', '!=', $ignoreStockInId);
+            }
+            if (!empty($ignoreItemIds)) {
+                $itemsQuery->whereNotIn('id', $ignoreItemIds);
+            }
+
+            $warehouseItemsByRow = $itemsQuery->get()->groupBy('warehouse_row_id');
+
             $orderedRows = collect([]);
             if ($isFirstWarehouse && $startRowId) {
                 $startRowObj = $allRows->firstWhere('id', $startRowId);
@@ -260,7 +283,8 @@ class WarehouseRowFifo
                 $capacity = (int) $row->pallet_capacity;
                 if ($capacity <= 0) continue;
 
-                $freeBlocks = self::getFreeBlocksForRow($row->id, $capacity, $simulatedOccupied, $ignoreStockInId, $ignoreItemIds);
+                $rowItems = $warehouseItemsByRow->get($row->id, collect());
+                $freeBlocks = self::getFreeBlocksForRow($row->id, $capacity, $simulatedOccupied, $ignoreStockInId, $ignoreItemIds, $rowItems);
 
                 // If this is the requested startRowId, filter/adjust free blocks if startPallet is provided
                 if ($startRowId && $row->id == $startRowId) {

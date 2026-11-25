@@ -170,6 +170,7 @@ class OpeningStockController extends Controller
      */
     public function store(Request $request)
     {
+        @set_time_limit(180);
         if ($request->has('items') && is_array($request->items)) {
             $filteredItems = collect($request->items)
                 ->filter(function ($item) {
@@ -239,11 +240,14 @@ class OpeningStockController extends Controller
                 | 2️⃣ Pre-validate Capacity for all items across all active warehouses
                 |--------------------------------------------------------------------------
                 */
+                $productIds = collect($request->items)->pluck('product_id')->filter()->unique();
+                $products = Product::whereIn('id', $productIds)->get()->keyBy('id');
+
                 $totalNeededPallets = 0;
 
                 foreach ($request->items as $item) {
                     if (!empty($item['product_id']) && !empty($item['units_received'])) {
-                        $product = Product::find($item['product_id']);
+                        $product = $products->get($item['product_id']);
                         $palletsNeeded = (int) ($item['pallets_used'] ?? 0);
                         if ($palletsNeeded === 0 && $product && $product->cartons_per_pallet > 0) {
                             $palletsNeeded = (int) ceil((int) $item['units_received'] / $product->cartons_per_pallet);
@@ -280,7 +284,8 @@ class OpeningStockController extends Controller
                 foreach ($request->items as $item) {
                     if (empty($item['product_id']) || empty($item['units_received'])) continue;
 
-                    $product  = Product::findOrFail($item['product_id']);
+                    $product  = $products->get($item['product_id']);
+                    if (!$product) continue;
                     $units    = (int) $item['units_received'];
                     $packSize = !empty($item['pack_size']) && is_numeric($item['pack_size']) ? (float) $item['pack_size'] : (float) $product->pack_size;
 
@@ -722,6 +727,7 @@ class OpeningStockController extends Controller
 
     public function importStore(Request $request)
     {
+        @set_time_limit(300);
         $request->validate([
             'csv_file'     => 'required|file|mimes:csv,txt',
             'warehouse_id' => 'nullable|exists:warehouses,id',
