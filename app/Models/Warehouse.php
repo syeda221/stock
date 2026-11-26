@@ -57,4 +57,57 @@ class Warehouse extends Model
     {
         return self::getPrefix($this->id, $this->name);
     }
+
+    /**
+     * Resolve a Warehouse model instance by name, code, or common aliases (e.g. 'WH.01', 'warehouse 1', 'WH-02').
+     *
+     * @param string|null $input
+     * @param iterable|null $activeWarehouses
+     * @return self|null
+     */
+    public static function resolveByNameOrAlias(?string $input, $activeWarehouses = null): ?self
+    {
+        if (empty($input)) {
+            return null;
+        }
+
+        $raw = strtolower(trim($input));
+        $warehouses = $activeWarehouses ?: self::where('status', 1)->get();
+
+        // 1. Direct exact match (case-insensitive, trimmed)
+        foreach ($warehouses as $w) {
+            if (strtolower(trim($w->name)) === $raw) {
+                return $w;
+            }
+        }
+
+        // 2. Normalized alphanumeric match (stripping punctuation, spaces, dots, dashes)
+        $cleanInput = preg_replace('/[^a-z0-9]/', '', $raw);
+        foreach ($warehouses as $w) {
+            $cleanWh = preg_replace('/[^a-z0-9]/', '', strtolower($w->name));
+            if ($cleanInput === $cleanWh) {
+                return $w;
+            }
+            // Normalize "warehouse" to "wh" and vice versa
+            $whVariant = preg_replace('/^warehouse/', 'wh', $cleanWh);
+            $inputVariant = preg_replace('/^warehouse/', 'wh', $cleanInput);
+            if ($cleanInput === $whVariant || $inputVariant === $cleanWh || $inputVariant === $whVariant) {
+                return $w;
+            }
+        }
+
+        // 3. Numeric suffix matching (e.g. WH.01, WH 1, Warehouse 01 -> matches warehouse with number 1)
+        if (preg_match('/(?:wh|warehouse|w)?\.?\s*-?\s*0*(\d+)/i', $raw, $m)) {
+            $inputNum = (int) $m[1];
+            foreach ($warehouses as $w) {
+                if (preg_match('/(?:wh|warehouse|w)?\.?\s*-?\s*0*(\d+)/i', $w->name, $wm)) {
+                    if ((int) $wm[1] === $inputNum && !str_contains(strtolower($w->name), 'cdc')) {
+                        return $w;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
 }

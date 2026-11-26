@@ -1288,7 +1288,7 @@ class OutboundController extends Controller
             $warehouseName = $getCell($row, 'Warehouse');
             $warehouseId = null;
             if (!empty($warehouseName)) {
-                $matchedWh = $allWarehouses->first(fn($w) => strtolower($w->name) === strtolower($warehouseName) || $w->id == $warehouseName);
+                $matchedWh = Warehouse::resolveByNameOrAlias($warehouseName, $allWarehouses);
                 $warehouseId = $matchedWh ? $matchedWh->id : null;
                 if (!$warehouseId) {
                     $errors[] = "Row {$rowNum}: Warehouse '{$warehouseName}' not found";

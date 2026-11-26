@@ -1535,9 +1535,12 @@ class InboundController extends Controller
 
             $rowWarehouse = null;
             if ($csvHasWarehouse) {
-                $whName = strtolower(trim($getCell($row, 'Warehouse')));
-                if (!empty($whName) && $allWarehouses->has($whName)) {
-                    $rowWarehouse = $allWarehouses[$whName];
+                $whRaw = $getCell($row, 'Warehouse');
+                if (!empty($whRaw)) {
+                    $rowWarehouse = Warehouse::resolveByNameOrAlias($whRaw, $allWarehousePool);
+                    if (!$rowWarehouse) {
+                        $rowErrors[] = "Warehouse '{$whRaw}' not found in system";
+                    }
                 }
             }
             if (!$rowWarehouse && $request->warehouse_id) {
