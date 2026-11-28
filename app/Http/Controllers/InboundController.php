@@ -253,7 +253,7 @@ class InboundController extends Controller
         foreach ($sortedIndices as $idx) {
             $itemData = $items[$idx];
             $productId = $itemData['product_id'] ?? null;
-            $units = (int) ($itemData['units_received'] ?? 0);
+            $units = (float) ($itemData['units_received'] ?? 0);
             $warehouseId = $itemData['warehouse_id'] ?? 'auto'; // 'auto' or ID
             $palletsUsed = isset($itemData['pallets_used']) ? (int) $itemData['pallets_used'] : 0;
             $manualRowId = !empty($itemData['warehouse_row_id']) ? (int) $itemData['warehouse_row_id'] : null;
@@ -524,7 +524,7 @@ class InboundController extends Controller
                     $product = Product::find($item['product_id']);
                     $palletsNeeded = (int) ($item['pallets_used'] ?? 0);
                     if ($palletsNeeded === 0 && $product && $product->cartons_per_pallet > 0) {
-                        $palletsNeeded = (int) ceil((int) $item['units_received'] / $product->cartons_per_pallet);
+                        $palletsNeeded = (int) ceil((float) $item['units_received'] / $product->cartons_per_pallet);
                     }
                     $totalPallets += $palletsNeeded;
                 }
@@ -541,14 +541,14 @@ class InboundController extends Controller
                     $product = Product::find($item['product_id']);
                     $pNeeded = (int) ($item['pallets_used'] ?? 0);
                     if ($pNeeded === 0 && $product && $product->cartons_per_pallet > 0) {
-                        $pNeeded = (int) ceil((int) $item['units_received'] / $product->cartons_per_pallet);
+                        $pNeeded = (int) ceil((float) $item['units_received'] / $product->cartons_per_pallet);
                     }
                     if ($pNeeded > 0 && $product && $product->cartons_per_pallet > 0) {
                         $maxUnits = $pNeeded * $product->cartons_per_pallet;
-                        if ((int) $item['units_received'] > $maxUnits) {
+                        if ((float) $item['units_received'] > $maxUnits) {
                             throw new \Exception(
                                 "Product {$product->name}: {$item['units_received']} cartons cannot fit in {$pNeeded} pallet(s) (max {$product->cartons_per_pallet} per pallet). Need " .
-                                ceil((int) $item['units_received'] / $product->cartons_per_pallet) . " pallets."
+                                ceil((float) $item['units_received'] / $product->cartons_per_pallet) . " pallets."
                             );
                         }
                     }
@@ -565,7 +565,7 @@ class InboundController extends Controller
                 if (empty($item['product_id']) || empty($item['units_received'])) continue;
 
                 $product  = Product::findOrFail($item['product_id']);
-                $units    = (int) $item['units_received'];
+                $units    = (float) $item['units_received'];
                 $packSize = !empty($item['pack_size']) && is_numeric($item['pack_size']) ? (float) $item['pack_size'] : (float) $product->pack_size;
 
                 $manualRowId = !empty($item['warehouse_row_id']) ? (int) $item['warehouse_row_id'] : null;
@@ -965,7 +965,7 @@ class InboundController extends Controller
      */
     private function createItemSplits($stockIn, $primaryWarehouse, $product, $itemData, array &$simulatedOccupied = [])
     {
-        $units = (int) $itemData['units_received'];
+        $units = (float) $itemData['units_received'];
         $packSize = !empty($itemData['pack_size']) && is_numeric($itemData['pack_size']) ? (float) $itemData['pack_size'] : (float) $product->pack_size;
 
         $manualRowId = !empty($itemData['warehouse_row_id']) ? (int) $itemData['warehouse_row_id'] : null;
@@ -1588,7 +1588,7 @@ class InboundController extends Controller
             $items[] = [
                 'product'              => $product,
                 'pack_size'            => is_numeric($getCell($row, 'Pack Size')) && (float)$getCell($row, 'Pack Size') > 0 ? (float)$getCell($row, 'Pack Size') : null,
-                'units'                => (int) $units,
+                'units'                => (float) $units,
                 'warehouse'            => $rowWarehouse,
                 'ibd_no'               => $getCell($row, 'IBD'),
                 'po_no'                => $getCell($row, 'PO'),

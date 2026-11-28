@@ -323,7 +323,7 @@ class WarehouseRowFifo
                     } elseif ($cartonsPerPallet > 0) {
                         $unitsHere = min($remainingUnits, $palletsHere * $cartonsPerPallet);
                     } else {
-                        $unitsHere = (int) round($totalUnits * ($palletsHere / $palletsNeeded));
+                        $unitsHere = round($totalUnits * ($palletsHere / $palletsNeeded), 3);
                         $unitsHere = min($unitsHere, $remainingUnits);
                     }
                     if ($unitsHere <= 0 && $remainingUnits > 0) {

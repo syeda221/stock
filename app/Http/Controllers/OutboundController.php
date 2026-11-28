@@ -364,7 +364,7 @@ class OutboundController extends Controller
                 foreach ($request->items as $it) {
                     $productId = $it['product_id'];
                     $itWarehouseId = $it['warehouse_id'];
-                    $unitsRemaining = (int) $it['units_dispatch'];
+                    $unitsRemaining = (float) $it['units_dispatch'];
                     
                     // User provided hints
                     $userPo = isset($it['po_no']) && $it['po_no'] !== '-' && trim($it['po_no']) !== '' ? trim($it['po_no']) : null;
@@ -420,7 +420,7 @@ class OutboundController extends Controller
                         throw new \Exception("No valid stock available for product '{$productName}' in selected warehouse.");
                     }
 
-                    $totalUnitsForThisItem = (int) $it['units_dispatch'];
+                    $totalUnitsForThisItem = (float) $it['units_dispatch'];
                     $totalPalletsForThisItem = (int) ($it['pallets_returned'] ?? 0);
                     $palletsDistributed = 0;
 
@@ -725,7 +725,7 @@ class OutboundController extends Controller
                 foreach ($request->items as $it) {
                     $productId = $it['product_id'];
                     $itWarehouseId = $it['warehouse_id'];
-                    $unitsRemaining = (int) $it['units_dispatch'];
+                    $unitsRemaining = (float) $it['units_dispatch'];
                     
                     $userPo = isset($it['po_no']) && $it['po_no'] !== '-' && trim($it['po_no']) !== '' ? trim($it['po_no']) : null;
                     $userIbd = isset($it['ibd_no']) && $it['ibd_no'] !== '-' && trim($it['ibd_no']) !== '' ? trim($it['ibd_no']) : null;
@@ -776,7 +776,7 @@ class OutboundController extends Controller
                         throw new \Exception("No valid stock available for product '{$productName}' in selected warehouse.");
                     }
 
-                    $totalUnitsForThisItem = (int) $it['units_dispatch'];
+                    $totalUnitsForThisItem = (float) $it['units_dispatch'];
                     $totalPalletsForThisItem = (int) ($it['pallets_returned'] ?? 0);
                     $palletsDistributed = 0;
 
@@ -1299,7 +1299,7 @@ class OutboundController extends Controller
 
             $csvRows[] = [
                 'product'       => $product,
-                'units'         => (int) $units,
+                'units'         => (float) $units,
                 'type'          => $type ?: 'sale',
                 'customer'      => $getCell($row, 'Customer'),
                 'transporter'   => $getCell($row, 'Transporter'),
@@ -1535,7 +1535,7 @@ class OutboundController extends Controller
         foreach ($items as $idx => $itemData) {
             $productId = $itemData['product_id'] ?? null;
             $warehouseId = $itemData['warehouse_id'] ?? null;
-            $units = (int) ($itemData['units_dispatch'] ?? 0);
+            $units = (float) ($itemData['units_dispatch'] ?? 0);
 
             // Manual override fields for the active row
             $manualRowId = !empty($itemData['warehouse_row_id']) ? (int) $itemData['warehouse_row_id'] : null;

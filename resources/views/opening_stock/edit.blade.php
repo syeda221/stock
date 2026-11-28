@@ -42,7 +42,7 @@
                 <!-- Quantities -->
                 <div class="col-md-4 mb-3">
                     <label class="form-label fw-semibold small">Units Received</label>
-                    <input type="number" min="1" name="units_received" id="units_received" class="form-control form-control-sm" value="{{ $item->units_received }}" required>
+                    <input type="number" step="any" min="0.001" name="units_received" id="units_received" class="form-control form-control-sm" value="{{ $item->units_received }}" required>
                 </div>
 
                 <div class="col-md-4 mb-3">

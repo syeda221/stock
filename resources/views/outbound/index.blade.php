@@ -731,7 +731,7 @@ $(document).on('click', '.view-outbound-batches-btn', function() {
 
         var totalUnits = 0, totalPallets = 0, totalQty = 0;
         data.forEach(function(item) {
-            totalUnits   += parseInt(item.units_dispatch) || 0;
+            totalUnits   += parseFloat(item.units_dispatch) || 0;
             totalPallets += parseInt(item.pallets_returned) || 0;
             totalQty     += parseFloat(item.dispatch_quantity || 0);
         });
@@ -772,7 +772,7 @@ $(document).on('click', '.view-outbound-batches-btn', function() {
                 '<td class="py-3 font-monospace small text-primary fw-bold">' + escapeHtml(item.ibd_no || '—') + '</td>' +
                 '<td class="py-3 font-monospace small">' + escapeHtml(item.sap_batch || '—') + '</td>' +
                 '<td class="py-3 font-monospace small">' + escapeHtml(item.vendor_batch || '—') + '</td>' +
-                '<td class="py-3 text-end font-monospace fw-bold fs-6">' + (parseInt(item.units_dispatch)||0).toLocaleString() + '</td>' +
+                '<td class="py-3 text-end font-monospace fw-bold fs-6">' + (parseFloat(item.units_dispatch)||0).toLocaleString() + '</td>' +
                 '<td class="py-3 text-end font-monospace fw-bold text-success fs-6">' + parseFloat(item.dispatch_quantity||0).toLocaleString('en', {minimumFractionDigits:2, maximumFractionDigits:2}) + '</td>' +
                 '<td class="py-3 pe-3 fw-bold text-danger">' + fmtDate(item.expiry_date) + '</td>';
             tbody.appendChild(tr);

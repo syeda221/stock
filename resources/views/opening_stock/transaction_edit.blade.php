@@ -395,7 +395,7 @@ function addRow(prefilled = null) {
 </td>
 
 <td>
-<input type="number" min="1"
+<input type="number" step="any" min="0.001"
        name="items[${rowIndex}][units_received]"
        value="${prefilled && prefilled.units_received ? prefilled.units_received : ''}"
        class="form-control form-control-sm units"
@@ -403,7 +403,7 @@ function addRow(prefilled = null) {
 </td>
 
 <td>
-<input type="number" step="any" min="0.001" name="items[${idx}][pack_size]" class="form-control form-control-sm pack-size" value="${prefilled && prefilled.pack_size ? prefilled.pack_size : ''}">
+<input type="number" step="any" min="0.001" name="items[${rowIndex}][pack_size]" class="form-control form-control-sm pack-size" value="${prefilled && prefilled.pack_size ? prefilled.pack_size : ''}">
 </td>
 
 <td>

@@ -668,7 +668,7 @@ document.addEventListener('click', function(e) {
             warn90.setDate(today.getDate() + 90);
 
             data.forEach(function(item) {
-                var u = parseInt(item.units_received) || 0;
+                var u = parseFloat(item.units_received) || 0;
                 var p = item.pallets_used || (item.product && item.product.cartons_per_pallet > 0
                     ? Math.ceil(u / item.product.cartons_per_pallet) : 0);
                 totalUnits   += u;
@@ -693,7 +693,7 @@ document.addEventListener('click', function(e) {
                 var rowName  = item.warehouse_row?.row_name || '—';
                 var sap      = item.sap_batch    || '—';
                 var vendor   = item.vendor_batch || '—';
-                var units    = parseInt(item.units_received) || 0;
+                var units    = parseFloat(item.units_received) || 0;
                 var balance  = parseFloat(item.balance_quantity || item.total_quantity || 0);
                 var pallets  = item.pallets_used || (item.product && item.product.cartons_per_pallet > 0
                     ? Math.ceil(units / item.product.cartons_per_pallet) : 0);

@@ -159,7 +159,7 @@ class StockTransferController extends Controller
                 'pallet_range'      => $palletRange,
                 'pallet_breakdown'  => $palletBreakdown,
                 'balance_quantity'  => (float) $item->balance_quantity,
-                'units_available'   => (int) $unitsAvailable,
+                'units_available'   => (float) $unitsAvailable,
                 'pack_size'         => $packSize,
                 'sap_batch'         => $item->sap_batch ?: '-',
                 'vendor_batch'      => $item->vendor_batch ?: '-',
@@ -195,7 +195,7 @@ class StockTransferController extends Controller
      */
     public function getAvailableSpaces(Request $request)
     {
-        $totalUnitsNeeded = max(1, (int)$request->units);
+        $totalUnitsNeeded = max(0.001, (float)$request->units);
         $productId        = (int)$request->product_id;
         $excludeBatchIds  = array_filter(explode(',', $request->exclude_batch_ids ?? ''));
         
@@ -314,7 +314,7 @@ class StockTransferController extends Controller
                 
                 $product = $sourceBatch->product;
                 $packSize = (float) ($sourceBatch->pack_size_snapshot ?: ($product->pack_size ?? 1));
-                $requestedUnits = (int) $request->transfer_units;
+                $requestedUnits = (float) $request->transfer_units;
                 $requestedQty = round($requestedUnits * $packSize, 4);
 
                 $availableUnits = $packSize > 0 ? floor($sourceBatch->balance_quantity / $packSize) : 0;
@@ -436,7 +436,7 @@ class StockTransferController extends Controller
             'to_pallet_start'    => 'required|integer|min:1',
             'batches'            => 'required|array|min:1',
             'batches.*.batch_id' => 'required|exists:stock_in_items,id',
-            'batches.*.units'    => 'required|integer|min:1',
+            'batches.*.units'    => 'required|numeric|min:0.001',
             'remarks'            => 'nullable|string|max:500',
         ]);
 
@@ -455,7 +455,7 @@ class StockTransferController extends Controller
                     $sourceBatch = StockInItem::with(['warehouse', 'warehouseRow', 'product'])
                         ->lockForUpdate()->findOrFail($batchReq['batch_id']);
                     $batchPackSize = (float)($sourceBatch->pack_size_snapshot ?: $packSize);
-                    $requestedUnits = (int)$batchReq['units'];
+                    $requestedUnits = (float)$batchReq['units'];
                     $requestedQty = round($requestedUnits * $batchPackSize, 4);
 
                     $availableUnits = $batchPackSize > 0 ? floor($sourceBatch->balance_quantity / $batchPackSize) : 0;

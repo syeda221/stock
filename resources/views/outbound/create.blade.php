@@ -339,7 +339,7 @@ function addRow() {
         <td><input class="form-control form-control-sm text-end avail bg-light" readonly></td>
         <td><input class="form-control form-control-sm text-end pack bg-light" readonly></td>
         <td>
-            <input type="number" min="1" name="items[${rowIndex}][units_dispatch]" class="form-control form-control-sm text-end units">
+            <input type="number" step="any" min="0.001" name="items[${rowIndex}][units_dispatch]" class="form-control form-control-sm text-end units">
         </td>
         <td><input name="items[${rowIndex}][sto_no]" class="form-control form-control-sm text-end sto_no"></td>
         <td><input class="form-control form-control-sm text-end qty bg-light" readonly></td>

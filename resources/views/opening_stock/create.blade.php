@@ -402,7 +402,7 @@ document.getElementById('addRowBtn').addEventListener('click', function () {
 </td>
 
 <td>
-<input type="number" min="1"
+<input type="number" step="any" min="0.001"
        name="items[${rowIndex}][units_received]"
        class="form-control form-control-sm units">
 </td>

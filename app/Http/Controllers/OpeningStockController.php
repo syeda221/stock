@@ -113,7 +113,7 @@ class OpeningStockController extends Controller
 
         $items->transform(function ($item) {
             $row = $item->warehouseRow;
-            $units = (int)$item->units_received;
+            $units = (float)$item->units_received;
             $pallets = $item->pallets_used ?: ($item->product && $item->product->cartons_per_pallet > 0
                 ? ceil($units / $item->product->cartons_per_pallet) : 0);
 
@@ -250,16 +250,16 @@ class OpeningStockController extends Controller
                         $product = $products->get($item['product_id']);
                         $palletsNeeded = (int) ($item['pallets_used'] ?? 0);
                         if ($palletsNeeded === 0 && $product && $product->cartons_per_pallet > 0) {
-                            $palletsNeeded = (int) ceil((int) $item['units_received'] / $product->cartons_per_pallet);
+                            $palletsNeeded = (int) ceil((float) $item['units_received'] / $product->cartons_per_pallet);
                         }
                         $totalNeededPallets += $palletsNeeded;
 
                         if ($palletsNeeded > 0 && $product && $product->cartons_per_pallet > 0) {
                             $maxUnits = $palletsNeeded * $product->cartons_per_pallet;
-                            if ((int) $item['units_received'] > $maxUnits) {
+                            if ((float) $item['units_received'] > $maxUnits) {
                                 throw new \Exception(
                                     "Product {$product->name}: {$item['units_received']} cartons cannot fit in {$palletsNeeded} pallet(s) (max {$product->cartons_per_pallet} per pallet). Need " .
-                                    ceil((int) $item['units_received'] / $product->cartons_per_pallet) . " pallets."
+                                    ceil((float) $item['units_received'] / $product->cartons_per_pallet) . " pallets."
                                 );
                             }
                         }
@@ -286,7 +286,7 @@ class OpeningStockController extends Controller
 
                     $product  = $products->get($item['product_id']);
                     if (!$product) continue;
-                    $units    = (int) $item['units_received'];
+                    $units    = (float) $item['units_received'];
                     $packSize = !empty($item['pack_size']) && is_numeric($item['pack_size']) ? (float) $item['pack_size'] : (float) $product->pack_size;
 
                     $itemWh = !empty($item['warehouse_id']) ? $item['warehouse_id'] : $headerWhId;
@@ -430,7 +430,7 @@ class OpeningStockController extends Controller
             DB::transaction(function () use ($request, $item) {
                 $warehouse = Warehouse::findOrFail($request->warehouse_id);
                 $product = Product::findOrFail($request->product_id);
-                $units = (int) $request->units_received;
+                $units = (float) $request->units_received;
                 $packSize = !empty($request->pack_size) && is_numeric($request->pack_size) ? (float) $request->pack_size : (float) $product->pack_size;
                 $totalQty = round($units * $packSize, 4);
 
@@ -909,7 +909,7 @@ class OpeningStockController extends Controller
                 'record_id'         => $getCell($row, 'Record ID'),
                 'product'           => $product,
                 'pack_size'         => is_numeric($getCell($row, 'Pack Size')) && (float)$getCell($row, 'Pack Size') > 0 ? (float)$getCell($row, 'Pack Size') : null,
-                'units'             => is_numeric($units) ? (int) $units : null,
+                'units'             => is_numeric($units) ? (float) $units : null,
                 'warehouse'         => $rowWarehouse,
                 'ibd_no'            => $getCell($row, 'IBD'),
                 'po_no'             => $getCell($row, 'PO'),
@@ -1214,7 +1214,7 @@ class OpeningStockController extends Controller
         foreach ($sortedIndices as $idx) {
             $itemData = $items[$idx];
             $productId = $itemData['product_id'] ?? null;
-            $units = (int) ($itemData['units_received'] ?? 0);
+            $units = (float) ($itemData['units_received'] ?? 0);
             $warehouseId = $itemData['warehouse_id'] ?? 'auto'; // 'auto' or ID
             $palletsUsed = isset($itemData['pallets_used']) ? (int) $itemData['pallets_used'] : 0;
             $manualRowId = !empty($itemData['warehouse_row_id']) ? (int) $itemData['warehouse_row_id'] : null;
@@ -1450,7 +1450,7 @@ class OpeningStockController extends Controller
 
                     $productId = $itemData['product_id'];
                     $product = Product::findOrFail($productId);
-                    $newUnits = (int) $itemData['units_received'];
+                    $newUnits = (float) $itemData['units_received'];
                     $packSize = !empty($itemData['pack_size']) && is_numeric($itemData['pack_size']) ? (float) $itemData['pack_size'] : (float) $product->pack_size;
                     $newQty = round($newUnits * $packSize, 4);
 
@@ -1560,8 +1560,8 @@ class OpeningStockController extends Controller
 
     private function createTransactionItemSplits($stockIn, $headerWhId, $product, $itemData, &$remainingFree, $activeWarehouses, &$simulatedOccupied)
     {
-        $units = (int) $itemData['units_received'];
-        $packSize = (float) $product->pack_size;
+        $units = (float) $itemData['units_received'];
+        $packSize = !empty($itemData['pack_size']) && is_numeric($itemData['pack_size']) ? (float) $itemData['pack_size'] : (float) $product->pack_size;
 
         $itemWh = !empty($itemData['warehouse_id']) ? $itemData['warehouse_id'] : $headerWhId;
         $whId = ($itemWh === 'auto') ? $activeWarehouses->first()->id : (int) $itemWh;

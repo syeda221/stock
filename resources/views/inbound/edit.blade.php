@@ -259,7 +259,7 @@ ${lockMsg}
 ${isLocked ? `<input type="hidden" name="items[${rowIndex}][warehouse_id]" value="${data && data.warehouse_id ? data.warehouse_id : ''}">` : ''}
 </td>
 
-<td><input name="items[${rowIndex}][units_received]" class="form-control form-control-sm units" value="${data ? data.units_received : ''}" ${unitsReadOnly}></td>
+<td><input type="number" step="any" min="0.001" name="items[${rowIndex}][units_received]" class="form-control form-control-sm units" value="${data ? data.units_received : ''}" ${unitsReadOnly}></td>
 <td><input type="number" step="any" min="0.001" name="items[${rowIndex}][pack_size]" class="form-control form-control-sm pack-size" value="${data ? data.pack_size : ''}" ${isLocked ? 'readonly' : ''}></td>
 <td><input class="form-control form-control-sm total-qty bg-light fw-bold" value="${data ? data.total_quantity : ''}" readonly></td>
 
@@ -455,9 +455,6 @@ ${isTransferred ? '<button type="button" class="btn btn-sm btn-secondary" disabl
                         if (cartonsPerPallet > 0 && units > 0) {
                             palletsInput.value = Math.ceil(units / cartonsPerPallet);
                         }
-                    }
-                }
-            });
                     }
                 }
             });

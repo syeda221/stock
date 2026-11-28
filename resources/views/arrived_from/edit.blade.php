@@ -26,7 +26,7 @@
                        name="status"
                        value="1"
                        class="form-check-input"
-                       {{ $vendor->status ? 'checked' : '' }}>
+                       {{ $arrivedFrom->status ? 'checked' : '' }}>
                 <label class="form-check-label">
                     Active
                 </label>
