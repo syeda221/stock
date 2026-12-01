@@ -46,8 +46,8 @@
                         <td>{{ strtoupper($stockOut->source_type ?? '-') }}</td>
                     </tr>
                     <tr>
-                        <td style="font-weight: 600; color: #555;">Dispatch To #:</td>
-                        <td>{{ $stockOut->da_no ?? '-' }}</td>
+                        <td style="font-weight: 600; color: #555;">Dispatch To:</td>
+                        <td>{{ optional($stockOut->customer)->name ?? optional($stockOut->toWarehouse)->name ?? '-' }}</td>
                     </tr>
 
                     <tr>
@@ -104,18 +104,27 @@
                 @php 
                     $totalUnits = 0;
                     $totalQty = 0;
+                    $groupedItems = $stockOut->items->groupBy('product_id')->map(function ($group) {
+                        $first = $group->first();
+                        return (object) [
+                            'item_code'         => optional($first->product)->item_code ?? '-',
+                            'description'       => optional($first->product)->name ?? '-',
+                            'units_dispatch'    => $group->sum('units_dispatch'),
+                            'dispatch_quantity' => $group->sum('dispatch_quantity'),
+                        ];
+                    })->values();
                 @endphp
-                @foreach($stockOut->items as $i => $item)
+                @foreach($groupedItems as $i => $item)
                 @php 
                     $totalUnits += (float) ($item->units_dispatch ?? 0);
                     $totalQty += (float) ($item->dispatch_quantity ?? 0);
                 @endphp
                 <tr>
                     <td style="text-align: center;">{{ $i+1 }}</td>
-                    <td style="text-align: left;">{{ optional($item->product)->item_code ?? '-' }}</td>
-                    <td style="text-align: left;">{{ optional($item->product)->name ?? '-' }}</td>
-                    <td style="text-align: left;">{{ $item->units_dispatch ?? '-' }}</td>
-                    <td style="text-align: right;">{{ $item->dispatch_quantity }}</td>
+                    <td style="text-align: left;">{{ $item->item_code }}</td>
+                    <td style="text-align: left;">{{ $item->description }}</td>
+                    <td style="text-align: left;">{{ $item->units_dispatch }}</td>
+                    <td style="text-align: right;">{{ number_format($item->dispatch_quantity, 3) }}</td>
                 </tr>
                 @endforeach
                 <tr class="fw-bold">

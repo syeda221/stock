@@ -180,13 +180,17 @@
                 <input type="datetime-local" name="vehicle_out_time" class="form-control form-control-sm">
             </div>
 
-            <div class="col-md-6">
+            <div class="col-md-3">
                 <label class="form-label font-weight-bold">DA #</label>
-                <input name="da_no" class="form-control form-control-sm">
+                <input name="da_no" class="form-control form-control-sm" value="{{ old('da_no') }}">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label font-weight-bold">Seal #</label>
+                <input name="seal_no" class="form-control form-control-sm" value="{{ old('seal_no') }}">
             </div>
             <div class="col-md-6">
                 <label class="form-label font-weight-bold">Remarks / Gatepass Notes</label>
-                <input name="remarks" class="form-control form-control-sm">
+                <input name="remarks" class="form-control form-control-sm" value="{{ old('remarks') }}">
             </div>
         </div>
     </div>

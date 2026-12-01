@@ -28,6 +28,7 @@ class StockOut extends Model
         'delivery_no',
         'shipment_no',
         'gatepass_no',
+        'seal_no',
         'po_no',
         'sto_no',
 

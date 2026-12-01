@@ -435,6 +435,8 @@ class InboundController extends Controller
 
             'delivery_no' => 'nullable|string|max:80',
             'gatepass_no' => 'nullable|string|max:80',
+            'seal_no' => 'nullable|string|max:80',
+            'seal_no' => 'nullable|string|max:80',
             'dispatched_invoice_no' => 'nullable|string|max:80',
             'dispatcher_sig' => 'nullable|string|max:255',
             'picker' => 'nullable|string|max:120',
@@ -506,6 +508,7 @@ class InboundController extends Controller
 
                     'delivery_no' => $request->delivery_no,
                     'gatepass_no' => $request->gatepass_no,
+                    'seal_no' => $request->seal_no,
                     'dispatched_invoice_no' => $request->dispatched_invoice_no,
                     'dispatcher_sig' => $request->dispatcher_sig,
                     'picker' => $request->picker,
@@ -822,6 +825,8 @@ class InboundController extends Controller
             'sto_no' => 'nullable|string|max:80',
             'delivery_no' => 'nullable|string|max:80',
             'gatepass_no' => 'nullable|string|max:80',
+            'seal_no' => 'nullable|string|max:80',
+            'seal_no' => 'nullable|string|max:80',
 
             'dispatched_invoice_no' => 'nullable|string|max:80',
             'dispatcher_sig' => 'nullable|string|max:255',
@@ -841,7 +846,7 @@ class InboundController extends Controller
                     'warehouse_id', 'vendor_id', 'arrived_from_id', 'transporter_id',
                     'shipment_type', 'vehicle_in_time', 'vehicle_out_time', 'vehicle_no',
                     'vehicle_size', 'driver_name', 'driver_mobile', 'po_no', 'ibd_no',
-                    'shipment_no', 'sto_no', 'delivery_no', 'gatepass_no', 'dispatched_invoice_no',
+                    'shipment_no', 'sto_no', 'delivery_no', 'gatepass_no', 'seal_no', 'dispatched_invoice_no',
                     'dispatcher_sig', 'picker', 'remarks'
                 ]));
 

@@ -103,6 +103,10 @@
                         <td>{{ $stockOut->dispatched_invoice_no ?? '-' }}</td>
                     </tr>
                     <tr>
+                        <th>Seal #:</th>
+                        <td>{{ $stockOut->seal_no ?? '-' }}</td>
+                    </tr>
+                    <tr>
                         <th>Remarks:</th>
                         <td>{{ $stockOut->remarks ?? '-' }}</td>
                     </tr>

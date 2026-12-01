@@ -70,8 +70,11 @@
             </tr>
 
             <tr>
+                <th>Seal #</th>
+                <td>{{ $stockOut->seal_no ?? '-' }}</td>
+
                 <th>Remarks</th>
-                <td colspan="3">{{ $stockOut->remarks ?? '-' }}</td>
+                <td>{{ $stockOut->remarks ?? '-' }}</td>
             </tr>
         </table>
 
@@ -97,11 +100,13 @@
                 @php 
                     $totalQty = 0; 
                     $totalUnits = 0;
+                    $totalPallets = 0;
                 @endphp
                 @foreach($stockOut->items as $item)
                     @php 
                         $totalQty += $item->dispatch_quantity; 
                         $totalUnits += $item->units_dispatch;
+                        $totalPallets += (int) ($item->pallets_returned ?? 0);
                     @endphp
                     <tr>
                         <td>{{ optional($item->product)->item_code ?? '-' }}</td>
@@ -130,7 +135,7 @@
                     <td colspan="8" class="text-end">TOTAL</td>
                     <td class="text-end">{{ $totalUnits }}</td>
                     <td class="text-end">{{ number_format($totalQty, 3) }}</td>
-                    <td colspan="2"></td>
+                    <td colspan="2" class="text-center">Total Pallets: {{ $totalPallets }}</td>
                 </tr>
             </tbody>
         </table>

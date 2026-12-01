@@ -73,6 +73,12 @@
                 <th>Remarks</th>
                 <td>{{ $stockIn->remarks ?? '-' }}</td>
             </tr>
+            <tr>
+                <th>Vehicle #</th>
+                <td>{{ $stockIn->vehicle_no ?? '-' }}</td>
+                <th>Seal #</th>
+                <td>{{ $stockIn->seal_no ?? '-' }}</td>
+            </tr>
         </table>
 
         {{-- ITEMS --}}
@@ -101,12 +107,14 @@
                 @php 
                     $totalQty = 0; 
                     $totalReceived = 0;
+                    $totalPallets = 0;
                 @endphp
                 @foreach($stockIn->items as $item)
                     @foreach($item->getOriginalPallets() as $pIdx => $palletData)
                         @php 
                             $totalQty += (float) ($palletData['qty'] ?? 0); 
                             $totalReceived += (float) ($palletData['units'] ?? 0);
+                            $totalPallets++;
                         @endphp
                         <tr>
                             <td>{{ $item->product->item_code ?? '-' }}</td>
@@ -137,7 +145,8 @@
                 @endforeach
 
                 <tr class="fw-bold">
-                    <td colspan="12" class="text-end">TOTAL</td>
+                    <td colspan="11" class="text-end">TOTAL</td>
+                    <td class="text-center">{{ $totalPallets }} {{ $totalPallets === 1 ? 'Pallet' : 'Pallets' }}</td>
                     <td class="text-end">{{ $totalReceived }}</td>
                     <td class="text-end">{{ $totalQty }}</td>
                     <td colspan="2"></td>

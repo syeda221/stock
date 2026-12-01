@@ -76,7 +76,12 @@
                     </div>
 
                     <div class="col-md-2 mb-2">
-                        <label class="form-label">Picker</label>
+                        <label class="form-label">Seal #</label>
+                        <input name="seal_no" value="{{ $stockIn->seal_no }}" class="form-control form-control-sm">
+                    </div>
+
+                    <div class="col-md-2 mb-2">
+                        <label class="form-label">Receiver</label>
                         <input name="picker" value="{{ $stockIn->picker }}" class="form-control form-control-sm">
                     </div>
 

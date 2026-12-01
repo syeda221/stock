@@ -91,11 +91,16 @@
             </div>
 
             <div class="col-md-2 mb-1">
-                <label class="form-label fw-semibold small mb-1">Picker</label>
-                <input name="picker" class="form-control form-control-sm" placeholder="Picker Name">
+                <label class="form-label fw-semibold small mb-1">Receiver</label>
+                <input name="picker" class="form-control form-control-sm" placeholder="Receiver Name">
             </div>
 
             <!-- Row 2 -->
+            <div class="col-md-2 mb-1">
+                <label class="form-label fw-semibold small mb-1">Seal #</label>
+                <input name="seal_no" class="form-control form-control-sm" placeholder="Seal No">
+            </div>
+
             <div class="col-md-2 mb-1">
                 <label class="form-label fw-semibold small mb-1">Vehicle No</label>
                 <input name="vehicle_no" class="form-control form-control-sm" placeholder="Vehicle No">
@@ -111,7 +116,7 @@
                 <input name="driver_name" class="form-control form-control-sm" placeholder="Driver Name">
             </div>
 
-            <div class="col-md-2 mb-1">
+            <div class="col-md-1 mb-1">
                 <label class="form-label fw-semibold small mb-1">Driver Mobile</label>
                 <input name="driver_mobile" class="form-control form-control-sm" placeholder="Mobile No">
             </div>
@@ -126,7 +131,7 @@
                 <input type="datetime-local" name="vehicle_out_time" class="form-control form-control-sm">
             </div>
 
-            <div class="col-md-1 mb-1">
+            <div class="col-md-2 mb-1">
                 <label class="form-label fw-semibold small mb-1">Remarks</label>
                 <input name="remarks" class="form-control form-control-sm" placeholder="Remarks">
             </div>

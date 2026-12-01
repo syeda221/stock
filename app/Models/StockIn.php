@@ -12,6 +12,7 @@ class StockIn extends Model
         'warehouse_id',
         'inbound_invoice_no',
         'gatepass_no',
+        'seal_no',
         'vendor_id',
         'arrived_from_id',
         'transporter_id',
