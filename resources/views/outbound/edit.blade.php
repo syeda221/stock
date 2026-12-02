@@ -144,13 +144,17 @@
                        class="form-control form-control-sm" value="{{ $stockOut->vehicle_out_time ? \Carbon\Carbon::parse($stockOut->vehicle_out_time)->format('Y-m-d\TH:i') : '' }}">
             </div>
 
-            <div class="col-md-3">
+            <div class="col-md-2">
                 <label class="form-label fw-semibold small">DA #</label>
                 <input name="da_no" class="form-control form-control-sm" value="{{ old('da_no', $stockOut->da_no) }}">
             </div>
-            <div class="col-md-3">
+            <div class="col-md-2">
                 <label class="form-label fw-semibold small">Seal #</label>
                 <input name="seal_no" class="form-control form-control-sm" value="{{ old('seal_no', $stockOut->seal_no) }}">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label fw-semibold small">Gate Pass No.</label>
+                <input name="gatepass_no" class="form-control form-control-sm" value="{{ old('gatepass_no', $stockOut->gatepass_no) }}">
             </div>
             <div class="col-md-6">
                 <label class="form-label fw-semibold small">Remarks / Gatepass Notes</label>
