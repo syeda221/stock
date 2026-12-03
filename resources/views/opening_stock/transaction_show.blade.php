@@ -94,9 +94,14 @@
       
       {{-- Document Title & Company Logo --}}
       <div class="d-flex justify-content-between align-items-start border-bottom pb-4 mb-4">
-        <div>
-          <h4 class="fw-bold mb-1" style="color: #0f172a;">SPC WAREHOUSE</h4>
-          <p class="text-muted mb-0 small"><i class="bi bi-geo-alt"></i> KACHA SADIQ ABAD ROAD NEAR ZOO RYK</p>
+        <div class="d-flex align-items-center gap-3">
+          @if(file_exists(public_path('logo.png')))
+            <img src="{{ 'data:image/png;base64,' . base64_encode(file_get_contents(public_path('logo.png'))) }}" alt="SPC Logo" style="max-height: 70px; width: auto;">
+          @endif
+          <div>
+            <h4 class="fw-bold mb-1" style="color: #0f172a;">SPC WAREHOUSE</h4>
+            <p class="text-muted mb-0 small"><i class="bi bi-geo-alt"></i> KACHA SADIQ ABAD ROAD NEAR ZOO RYK</p>
+          </div>
         </div>
         <div class="text-end">
           <h4 class="fw-extrabold text-primary mb-1">OPENING STOCK</h4>

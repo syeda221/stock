@@ -2,6 +2,32 @@
 
 @section('content')
 <div class="row g-3">
+    {{-- Search Bar --}}
+    <div class="col-12">
+        <div class="card shadow-sm border-0">
+            <div class="card-body py-2 px-3">
+                <form method="GET" action="{{ route('expiry.index') }}" class="row g-2 align-items-center">
+                    <div class="col-md-5 col-sm-8">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                            <input type="text" name="search" class="form-control" value="{{ $search ?? request('search') }}" placeholder="Search by Item Code, Product Name, Batch, or Warehouse...">
+                        </div>
+                    </div>
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-sm btn-primary">
+                            <i class="bi bi-search me-1"></i> Search
+                        </button>
+                        @if(!empty($search ?? request('search')))
+                            <a href="{{ route('expiry.index') }}" class="btn btn-sm btn-outline-secondary ms-1">
+                                <i class="bi bi-x-lg me-1"></i> Clear
+                            </a>
+                        @endif
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     {{-- Expired Section --}}
     <div class="col-12">
         <div class="card shadow-sm border-0">

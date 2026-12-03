@@ -1731,6 +1731,37 @@ $item->hold_stock ? 'Yes' : 'No',
     /**
      * Stock Ledger Report - Detailed batch-level transactions
      */
+    private function applyLedgerInboundSourceTypes($inboundQuery, Request $request): array
+    {
+        $selectedTypes = $request->filled('source_type') ? (array) $request->source_type : [];
+        $regularTypes = array_values(array_diff($selectedTypes, ['expired', 'near_expiry']));
+        $hasExpiredType = in_array('expired', $selectedTypes, true);
+        $hasNearExpiryType = in_array('near_expiry', $selectedTypes, true);
+
+        if (!empty($regularTypes)) {
+            $inboundQuery->whereIn('stock_ins.source_type', $regularTypes);
+        }
+        if ($hasExpiredType || $hasNearExpiryType) {
+            $todayDate = now()->toDateString();
+            $nearExpiryEnd = now()->addMonths(3)->toDateString();
+            $inboundQuery->where('stock_in_items.balance_quantity', '>', 0)
+                ->whereNotNull('stock_in_items.expiry_date')
+                ->where(function ($q) use ($hasExpiredType, $hasNearExpiryType, $todayDate, $nearExpiryEnd) {
+                    if ($hasExpiredType) {
+                        $q->orWhere('stock_in_items.expiry_date', '<', $todayDate);
+                    }
+                    if ($hasNearExpiryType) {
+                        $q->orWhere(function ($nq) use ($todayDate, $nearExpiryEnd) {
+                            $nq->where('stock_in_items.expiry_date', '>=', $todayDate)
+                               ->where('stock_in_items.expiry_date', '<=', $nearExpiryEnd);
+                        });
+                    }
+                });
+        }
+
+        return [$selectedTypes, $regularTypes, $hasExpiredType, $hasNearExpiryType];
+    }
+
     public function stockLedger(Request $request)
     {
         $warehouses = \App\Models\Warehouse::orderBy('name')->get();
@@ -1838,9 +1869,8 @@ $item->hold_stock ? 'Yes' : 'No',
                          ->where('stock_in_items.expiry_date', '>=', now()->toDateString())
                          ->where('stock_in_items.expiry_date', '<=', now()->addMonths(3)->toDateString());
         }
-        if ($request->filled('source_type')) {
-            $inboundQuery->whereIn('stock_ins.source_type', (array)$request->source_type);
-        }
+
+        [$selectedTypes, $regularTypes, $hasExpiredType, $hasNearExpiryType] = $this->applyLedgerInboundSourceTypes($inboundQuery, $request);
 
         if ($request->filled('inbound_invoice') || $request->filled('record_id') || $request->filled('dispatch_no')) {
             $inboundHasFilter = $request->filled('inbound_invoice') || $request->filled('record_id');
@@ -2104,10 +2134,10 @@ $item->hold_stock ? 'Yes' : 'No',
             });
         }
 
-        // Only get outbound if not filtering specifically for inbound types
-        if (!$request->filled('source_type') || count(array_diff((array)$request->source_type, ['opening', 'inbound'])) > 0) {
-            if ($request->filled('source_type')) {
-                $outboundQuery->whereIn('stock_outs.source_type', (array)$request->source_type);
+        // Only get outbound if not filtering specifically for inbound/expiry types
+        if (empty($selectedTypes) || count(array_diff($selectedTypes, ['opening', 'inbound', 'expired', 'near_expiry'])) > 0) {
+            if (!empty($regularTypes)) {
+                $outboundQuery->whereIn('stock_outs.source_type', $regularTypes);
             }
             $outboundData = $outboundQuery->get();
         } else {
@@ -2154,8 +2184,8 @@ $item->hold_stock ? 'Yes' : 'No',
             ->sortByDesc('created_at')
             ->values();
 
-        // Filter: only products with positive current balance
-        if ($request->boolean('has_stock')) {
+        // Filter: only products with positive current balance (or when filtering by expired/near_expiry type)
+        if ($request->boolean('has_stock') || $hasExpiredType || $hasNearExpiryType) {
             $ledgerEntries = $ledgerEntries->filter(function ($entry) {
                 return $entry->direction === 'IN' && $entry->balance_quantity > 0;
             });
@@ -2308,9 +2338,7 @@ $item->hold_stock ? 'Yes' : 'No',
         if ($request->filled('date_to')) {
             $inboundQuery->whereDate('stock_in_items.created_at', '<=', $request->date_to);
         }
-        if ($request->filled('source_type')) {
-            $inboundQuery->whereIn('stock_ins.source_type', (array)$request->source_type);
-        }
+        [$selectedTypes, $regularTypes, $hasExpiredType, $hasNearExpiryType] = $this->applyLedgerInboundSourceTypes($inboundQuery, $request);
 
         if ($request->filled('inbound_invoice') || $request->filled('record_id') || $request->filled('dispatch_no')) {
             $inboundHasFilter = $request->filled('inbound_invoice') || $request->filled('record_id');
@@ -2584,10 +2612,10 @@ $item->hold_stock ? 'Yes' : 'No',
             });
         }
 
-        // Only get outbound if not filtering specifically for inbound types
-        if (!$request->filled('source_type') || count(array_diff((array)$request->source_type, ['opening', 'inbound'])) > 0) {
-            if ($request->filled('source_type')) {
-                $outboundQuery->whereIn('stock_outs.source_type', (array)$request->source_type);
+        // Only get outbound if not filtering specifically for inbound/expiry types
+        if (empty($selectedTypes) || count(array_diff($selectedTypes, ['opening', 'inbound', 'expired', 'near_expiry'])) > 0) {
+            if (!empty($regularTypes)) {
+                $outboundQuery->whereIn('stock_outs.source_type', $regularTypes);
             }
             $outboundData = $outboundQuery->get();
         } else {
@@ -2629,8 +2657,8 @@ $item->hold_stock ? 'Yes' : 'No',
             ->sortByDesc('created_at')
             ->values();
 
-        // Filter: only products with positive current balance
-        if ($request->boolean('has_stock')) {
+        // Filter: only products with positive current balance (or when filtering by expired/near_expiry type)
+        if ($request->boolean('has_stock') || $hasExpiredType || $hasNearExpiryType) {
             $ledgerEntries = $ledgerEntries->filter(function ($entry) {
                 return $entry->direction === 'IN' && $entry->balance_quantity > 0;
             });

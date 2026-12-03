@@ -12,7 +12,7 @@
         <!-- Header: Logo and Company Info -->
         <div class="row mb-4 align-items-center">
             <div class="col-sm-6">
-                <img src="{{ asset('logo.png') }}" alt="Company Logo" style="max-height: 80px;">
+                <img src="{{ file_exists(public_path('logo.png')) ? 'data:image/png;base64,' . base64_encode(file_get_contents(public_path('logo.png'))) : asset('logo.png') }}" alt="Company Logo" style="max-height: 80px;">
             </div>
             <div class="col-sm-6 text-end">
                 <h5 class="mb-1 fw-bold" style="color: #333;">SPC WARE HOUSE</h5>

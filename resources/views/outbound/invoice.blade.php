@@ -37,7 +37,7 @@
         <table class="table table-borderless mb-2">
             <tr>
                 <td width="60%">
-                    <img src="{{ asset('logo.png') }}" alt="Company Logo" style="max-height: 150px;" class="mb-2"><br>
+                    <img src="{{ file_exists(public_path('logo.png')) ? 'data:image/png;base64,' . base64_encode(file_get_contents(public_path('logo.png'))) : asset('logo.png') }}" alt="Company Logo" style="max-height: 150px;" class="mb-2"><br>
                     <h5 class="mb-1 fw-bold" style="color: #333;">SPC WARE HOUSE</h5>
                     <p class="mb-0" style="font-size: 14px; color: #555;">
                         KACHA SADIQ ABAD ROAD NEAR ZOO RYK

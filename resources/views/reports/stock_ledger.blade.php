@@ -166,7 +166,9 @@
                                         'opening' => 'Opening Stock',
                                         'inbound' => 'Inbound',
                                         'sale' => 'Sale (Outbound)',
-                                        'transfer' => 'Transfer'
+                                        'transfer' => 'Transfer',
+                                        'expired' => 'Expired Stock',
+                                        'near_expiry' => 'Near Expiry'
                                     ];
                                 @endphp
                                 @foreach($typesList as $tVal => $tLabel)

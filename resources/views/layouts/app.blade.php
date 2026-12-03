@@ -302,6 +302,12 @@
                     <i class="bi bi-list"></i>
                 </button>
 
+                @if(file_exists(public_path('logo.png')))
+                    <div style="background: #ffffff; padding: 3px 7px; border-radius: 7px; display: inline-flex; align-items: center;">
+                        <img src="{{ 'data:image/png;base64,' . base64_encode(file_get_contents(public_path('logo.png'))) }}" alt="SPC Logo" style="height: 28px; width: auto; object-fit: contain;">
+                    </div>
+                @endif
+
                 <div class="d-flex flex-column lh-1">
                     <span class="fw-semibold header-title">Warehouse Management System</span>
                     <small class="text-white-50 header-subtitle">Dashboard</small>

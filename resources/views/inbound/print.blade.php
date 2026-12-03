@@ -15,6 +15,12 @@
 </head>
 <body onload="window.print()">
 
+@if(file_exists(public_path('logo.png')))
+<div class="center" style="margin-bottom: 8px;">
+    <img src="{{ 'data:image/png;base64,' . base64_encode(file_get_contents(public_path('logo.png'))) }}" alt="SPC Logo" style="max-height: 70px;">
+</div>
+@endif
+
 <h3 class="center title">Put Away</h3>
 
 <p><strong>Inbound Invoice No:</strong> {{ $stockIn->inbound_invoice_no ?? '-' }}</p>

@@ -127,10 +127,13 @@
         }
 
         .logo-img {
-            max-height: 38px;
+            max-height: 44px;
             width: auto;
             object-fit: contain;
-            filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));
+            background: #ffffff;
+            padding: 4px 8px;
+            border-radius: 8px;
+            filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
         }
 
         .brand-badge {
@@ -462,7 +465,7 @@
                     <!-- Logo / Brand Header -->
                     <div class="logo-box mb-3">
                         @if(file_exists(public_path('logo.png')))
-                            <img src="{{ asset('logo.png') }}" alt="Unilever Logo" class="logo-img">
+                            <img src="{{ 'data:image/png;base64,' . base64_encode(file_get_contents(public_path('logo.png'))) }}" alt="SPC Logo" class="logo-img">
                         @else
                             <i class="bi bi-box-seam-fill text-info fs-4"></i>
                         @endif

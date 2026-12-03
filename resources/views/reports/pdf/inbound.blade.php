@@ -222,14 +222,14 @@
                 <span class="info-value">{{ $stockIn->driver_mobile ?? '-' }}</span>
             </div>
             <div class="info-cell">
-                <span class="info-label">Gatepass etc:</span>
-                <span class="info-value"></span>
+                <span class="info-label">Gatepass #:</span>
+                <span class="info-value">{{ $stockIn->gatepass_no ?? '-' }}</span>
             </div>
         </div>
         <div class="info-row">
             <div class="info-cell">
                 <span class="info-label">Seal #:</span>
-                <span class="info-value"></span>
+                <span class="info-value">{{ $stockIn->seal_no ?? '-' }}</span>
             </div>
             <div class="info-cell">
             </div>
@@ -250,6 +250,7 @@
         $totalQty = $stockIn->items->sum('total_quantity');
         $totalBalance = 0; // $stockIn->items->sum('balance_quantity');
         $totalUnits = $stockIn->items->sum('units_received');
+        $totalPallets = $stockIn->items->sum('pallets_used');
         $totalBalanceUnits = 0;
         /* foreach($stockIn->items as $item) {
             $totalBalanceUnits += $item->pack_size_snapshot > 0 ? $item->balance_quantity / $item->pack_size_snapshot : 0;
@@ -287,6 +288,10 @@
         <div class="summary-item">
             <span class="summary-label">Total Units:</span>
             <span class="summary-value">{{ number_format($totalUnits) }}</span>
+        </div>
+        <div class="summary-item">
+            <span class="summary-label">Total Pallets:</span>
+            <span class="summary-value">{{ number_format($totalPallets) }}</span>
         </div>
         <!-- <div class="summary-item">
             <span class="summary-label">Balance Quantity:</span>

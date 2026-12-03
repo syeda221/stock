@@ -13,6 +13,12 @@
 </head>
 <body>
 
+@if(file_exists(public_path('logo.png')))
+<div style="text-align:center; margin-bottom: 8px;">
+    <img src="{{ 'data:image/png;base64,' . base64_encode(file_get_contents(public_path('logo.png'))) }}" alt="SPC Logo" style="max-height: 70px;">
+</div>
+@endif
+
 <h3 style="text-align:center">DISPATCH CHALLAN</h3>
 
 <p>
@@ -35,11 +41,31 @@
         </tr>
     </thead>
     <tbody>
-        @foreach($stockOut->items as $i => $item)
+        @php
+            $groupedDcItems = $stockOut->items->groupBy(function ($item) {
+                return implode('|', [
+                    $item->product_id ?? optional($item->product)->item_code ?? '-',
+                    trim((string) ($item->sap_batch ?? '-')),
+                    trim((string) ($item->vendor_batch ?? '-')),
+                    (string) ($item->pack_size_snapshot ?? ''),
+                ]);
+            })->map(function ($group) {
+                $first = $group->first();
+                return (object) [
+                    'item_code' => optional($first->product)->item_code ?? '-',
+                    'name' => optional($first->product)->name ?? '-',
+                    'sap_batch' => $first->sap_batch ?? '-',
+                    'pack_size_snapshot' => $first->pack_size_snapshot,
+                    'units_dispatch' => $group->sum('units_dispatch'),
+                    'dispatch_quantity' => $group->sum('dispatch_quantity'),
+                ];
+            })->values();
+        @endphp
+        @foreach($groupedDcItems as $i => $item)
         <tr>
             <td class="text-center">{{ $i+1 }}</td>
-            <td>{{ $item->product->item_code }} - {{ $item->product->name }}</td>
-            <td>{{ $item->sap_batch ?? '-' }}</td>
+            <td>{{ $item->item_code }} - {{ $item->name }}</td>
+            <td>{{ $item->sap_batch }}</td>
             <td class="text-end">{{ $item->pack_size_snapshot }}</td>
             <td class="text-end">{{ $item->units_dispatch }}</td>
             <td class="text-end">{{ $item->dispatch_quantity }}</td>

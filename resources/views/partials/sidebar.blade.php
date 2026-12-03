@@ -1,8 +1,14 @@
 <div class="sidebar-brand mb-3">
     <div class="d-flex align-items-center gap-2">
-        <div class="brand-badge">WMS</div>
+        @if(file_exists(public_path('logo.png')))
+            <div style="background: #ffffff; padding: 4px 8px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;">
+                <img src="{{ 'data:image/png;base64,' . base64_encode(file_get_contents(public_path('logo.png'))) }}" alt="SPC Logo" style="height: 34px; width: auto; object-fit: contain;">
+            </div>
+        @else
+            <div class="brand-badge">WMS</div>
+        @endif
         <div>
-            <div class="brand-title">Admin Panel</div>
+            <div class="brand-title">SPC Warehouse</div>
             <div class="brand-subtitle">Warehouse Management</div>
         </div>
     </div>

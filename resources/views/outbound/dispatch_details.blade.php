@@ -52,7 +52,7 @@
         <table class="table table-borderless mb-4">
             <tr>
                 <td width="60%">
-                    <img src="{{ asset('logo.png') }}" alt="Company Logo" style="max-height: 150px;" class="mb-2"><br>
+                    <img src="{{ file_exists(public_path('logo.png')) ? 'data:image/png;base64,' . base64_encode(file_get_contents(public_path('logo.png'))) : asset('logo.png') }}" alt="Company Logo" style="max-height: 150px;" class="mb-2"><br>
                     <h5 class="mb-1 fw-bold" style="color: #333;">SPC WARE HOUSE</h5>
                     <p class="mb-0" style="font-size: 14px; color: #555;">
                         KACHA SADIQ ABAD ROAD NEAR ZOO RYK<br>
@@ -110,6 +110,18 @@
                         <th>Gatepass #:</th>
                         <td>{{ $stockOut->gatepass_no ?? '-' }}</td>
                     </tr>
+                    @php
+                        $stoNumbers = collect([$stockOut->sto_no])
+                            ->merge($stockOut->items->map(fn($it) => $it->sto_no ?? optional($it->sourceStockInItem)->sto_no))
+                            ->filter(fn($v) => $v !== null && trim((string)$v) !== '' && $v !== '-')
+                            ->unique()
+                            ->values();
+                        $stoDisplay = $stoNumbers->isNotEmpty() ? $stoNumbers->implode(', ') : '-';
+                    @endphp
+                    <tr>
+                        <th>STO #:</th>
+                        <td>{{ $stoDisplay }}</td>
+                    </tr>
                 </table>
             </div>
         </div>
@@ -139,28 +151,71 @@
                     $totalUnits = 0;
                     $totalQty = 0; 
                     $totalPallets = 0;
+
+                    $groupedItems = $stockOut->items->groupBy(function ($item) use ($stockOut) {
+                        $po = $item->po_resolved ?? $item->po_no ?? optional($item->sourceStockInItem)->po_no ?? '-';
+                        $ibd = $item->ibd_no ?? optional($item->sourceStockInItem)->ibd_no ?? '-';
+                        $sto = $item->sto_no ?? optional($item->sourceStockInItem)->sto_no ?? $stockOut->sto_no ?? '-';
+                        $mfg = optional($item->mfg_date)->format('Y-m-d') ?? '-';
+                        $exp = optional($item->expiry_date)->format('Y-m-d') ?? '-';
+                        $uom = $item->uom_resolved ?? optional(optional($item->product)->uom)->name ?? '-';
+                        $packing = optional(optional($item->product)->packingType)->name ?? '-';
+
+                        return implode('|', [
+                            $item->product_id ?? optional($item->product)->item_code ?? '-',
+                            trim((string) ($item->vendor_batch ?? '-')),
+                            trim((string) ($item->sap_batch ?? '-')),
+                            trim((string) $po),
+                            trim((string) $ibd),
+                            trim((string) $sto),
+                            $packing,
+                            (string) ($item->pack_size_snapshot ?? ''),
+                            $uom,
+                            $mfg,
+                            $exp,
+                        ]);
+                    })->map(function ($group) use ($stockOut) {
+                        $first = $group->first();
+                        return (object) [
+                            'item_code' => optional($first->product)->item_code ?? '-',
+                            'description' => optional($first->product)->name ?? '-',
+                            'vendor_batch' => $first->vendor_batch ?? '-',
+                            'sap_batch' => $first->sap_batch ?? '-',
+                            'po' => $first->po_resolved ?? $first->po_no ?? optional($first->sourceStockInItem)->po_no ?? '-',
+                            'ibd' => $first->ibd_no ?? optional($first->sourceStockInItem)->ibd_no ?? '-',
+                            'sto' => $first->sto_no ?? optional($first->sourceStockInItem)->sto_no ?? $stockOut->sto_no ?? '-',
+                            'packing' => optional(optional($first->product)->packingType)->name ?? '-',
+                            'pack_size' => $first->pack_size_snapshot,
+                            'uom' => $first->uom_resolved ?? optional(optional($first->product)->uom)->name ?? '-',
+                            'units_dispatch' => $group->sum('units_dispatch'),
+                            'dispatch_quantity' => $group->sum('dispatch_quantity'),
+                            'pallets_returned' => $group->sum(fn($it) => (int) ($it->pallets_returned ?? 0)),
+                            'mfg_date' => optional($first->mfg_date)->format('d.m.Y') ?? '-',
+                            'expiry_date' => optional($first->expiry_date)->format('d.m.Y') ?? '-',
+                        ];
+                    })->values();
                 @endphp
-                @foreach($stockOut->items as $item)
+                @foreach($groupedItems as $item)
                     @php 
                         $totalUnits += $item->units_dispatch;
                         $totalQty += $item->dispatch_quantity; 
-                        $totalPallets += (int) ($item->pallets_returned ?? 0);
+                        $totalPallets += $item->pallets_returned;
                     @endphp
                     <tr>
-                        <td>{{ optional($item->product)->item_code ?? '-' }}</td>
-                        <td>{{ optional($item->product)->name ?? '-' }}</td>
-                        <td>{{ $item->vendor_batch ?? '-' }}</td>
-                        <td>{{ $item->sap_batch ?? '-' }}</td>
-                        <td>{{ $item->po_resolved ?? $item->po_no ?? optional($item->sourceStockInItem)->po_no ?? '-' }}</td>
-                        <td>{{ $item->ibd_no ?? optional($item->sourceStockInItem)->ibd_no ?? '-' }}</td>
-                        <td>{{ $item->sto_no ?? '-' }}</td>
-                        <td class="text-center">{{ optional(optional($item->product)->packingType)->name ?? '-' }}</td>
-                        <td class="text-end">{{ $item->pack_size_snapshot }}</td>
-                        <td class="text-center">{{ $item->uom_resolved ?? optional(optional($item->product)->uom)->name ?? '-' }}</td>
+                        <td>{{ $item->item_code }}</td>
+                        <td>{{ $item->description }}</td>
+                        <td>{{ $item->vendor_batch }}</td>
+                        <td>{{ $item->sap_batch }}</td>
+                        <td>{{ $item->po }}</td>
+                        <td>{{ $item->ibd }}</td>
+                        <td>{{ $item->sto }}</td>
+                        <td class="text-center">{{ $item->packing }}</td>
+                        <td class="text-end">{{ $item->pack_size }}</td>
+                        <td class="text-center">{{ $item->uom }}</td>
                         <td class="text-end">{{ $item->units_dispatch }}</td>
-                        <td class="text-end fw-bold">{{ $item->dispatch_quantity }}</td>
-                        <td>{{ optional($item->mfg_date)->format('d.m.Y') ?? '-' }}</td>
-                        <td>{{ optional($item->expiry_date)->format('d.m.Y') ?? '-' }}</td>
+                        <td class="text-end fw-bold">{{ number_format((float) $item->dispatch_quantity, 3, '.', '') }}</td>
+                        <td>{{ $item->mfg_date }}</td>
+                        <td>{{ $item->expiry_date }}</td>
                     </tr>
                 @endforeach
             </tbody>

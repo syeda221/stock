@@ -177,9 +177,17 @@
             </div>
         </div>
         <div class="info-row">
+            @php
+                $stoNumbers = collect([$stockOut->sto_no])
+                    ->merge($stockOut->items->map(fn($it) => $it->sto_no ?? optional($it->sourceStockInItem)->sto_no))
+                    ->filter(fn($v) => $v !== null && trim((string)$v) !== '' && $v !== '-')
+                    ->unique()
+                    ->values();
+                $stoDisplay = $stoNumbers->isNotEmpty() ? $stoNumbers->implode(', ') : '-';
+            @endphp
             <div class="info-cell">
                 <span class="info-label">STO Number:</span>
-                <span class="info-value">{{ $stockOut->sto_no ?? '-' }}</span>
+                <span class="info-value">{{ $stoDisplay }}</span>
             </div>
             <div class="info-cell">
                 <span class="info-label">Shipment Number:</span>
@@ -247,11 +255,16 @@
     @php
         $totalQty = $stockOut->items->sum('dispatch_quantity');
         $totalUnits = $stockOut->items->sum('units_dispatch');
+        $totalPallets = $stockOut->items->sum(fn($it) => (int) ($it->pallets_returned ?? 0));
     @endphp
     <div class="summary-box">
         <div class="summary-item">
             <span class="summary-label">Total Items:</span>
             <span class="summary-value">{{ $stockOut->items->count() }}</span>
+        </div>
+        <div class="summary-item">
+            <span class="summary-label">Total Pallets Qty:</span>
+            <span class="summary-value">{{ number_format($totalPallets) }}</span>
         </div>
         <div class="summary-item">
             <span class="summary-label">Total Dispatch Quantity:</span>
@@ -274,23 +287,57 @@
                 <th style="width: 80px;">Vendor Batch</th>
                 <th style="width: 60px;" class="text-right">Units</th>
                 <th style="width: 50px;" class="text-right">Pack Size</th>
+                <th style="width: 50px;" class="text-right">Pallets</th>
                 <th style="width: 80px;" class="text-right">Dispatch Qty</th>
                 <th style="width: 100px;">Warehouse Row</th>
                 <th>Remarks</th>
             </tr>
         </thead>
         <tbody>
-            @foreach($stockOut->items as $i => $item)
+            @php
+                $groupedPdfItems = $stockOut->items->groupBy(function ($item) {
+                    return implode('|', [
+                        $item->product_id ?? optional($item->product)->item_code ?? '-',
+                        trim((string) ($item->sap_batch ?? '-')),
+                        trim((string) ($item->vendor_batch ?? '-')),
+                        (string) ($item->pack_size_snapshot ?? ''),
+                    ]);
+                })->map(function ($group) {
+                    $first = $group->first();
+                    $rows = $group->map(fn($it) => optional($it->warehouseRow)->name)
+                        ->filter()
+                        ->unique()
+                        ->values();
+                    $remarksList = $group->map(fn($it) => $it->remarks)
+                        ->filter(fn($r) => $r !== null && trim((string) $r) !== '')
+                        ->unique()
+                        ->values();
+
+                    return (object) [
+                        'product_name' => $first->product->name ?? '-',
+                        'sap_batch' => $first->sap_batch ?? '-',
+                        'vendor_batch' => $first->vendor_batch ?? '-',
+                        'units_dispatch' => $group->sum('units_dispatch'),
+                        'pack_size_snapshot' => $first->pack_size_snapshot ?? '-',
+                        'pallets_returned' => $group->sum(fn($it) => (int) ($it->pallets_returned ?? 0)),
+                        'dispatch_quantity' => $group->sum('dispatch_quantity'),
+                        'warehouse_rows' => $rows->isNotEmpty() ? $rows->implode(', ') : '-',
+                        'remarks' => $remarksList->isNotEmpty() ? $remarksList->implode(', ') : '-',
+                    ];
+                })->values();
+            @endphp
+            @foreach($groupedPdfItems as $i => $item)
             <tr>
                 <td>{{ $i + 1 }}</td>
-                <td>{{ $item->product->name ?? '-' }}</td>
-                <td>{{ $item->sap_batch ?? '-' }}</td>
-                <td>{{ $item->vendor_batch ?? '-' }}</td>
+                <td>{{ $item->product_name }}</td>
+                <td>{{ $item->sap_batch }}</td>
+                <td>{{ $item->vendor_batch }}</td>
                 <td class="text-right">{{ number_format($item->units_dispatch) }}</td>
-                <td class="text-right">{{ $item->pack_size_snapshot ?? '-' }}</td>
+                <td class="text-right">{{ $item->pack_size_snapshot }}</td>
+                <td class="text-right">{{ number_format($item->pallets_returned) }}</td>
                 <td class="text-right">{{ number_format($item->dispatch_quantity, 2) }}</td>
-                <td>{{ $item->warehouseRow->name ?? '-' }}</td>
-                <td>{{ $item->remarks ?? '-' }}</td>
+                <td>{{ $item->warehouse_rows }}</td>
+                <td>{{ $item->remarks }}</td>
             </tr>
             @endforeach
         </tbody>
