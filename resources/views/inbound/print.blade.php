@@ -10,7 +10,17 @@
         .center { text-align: center; }
         .right { text-align: right; }
         .muted { color: #333; }
-        .title { margin: 0 0 10px; }
+        .title { margin: 0 0 10px; font-size: 22px; font-weight: 700; }
+        @page {
+            margin: 0.8cm 0.8cm 1.3cm 0.8cm;
+            size: auto;
+            @bottom-center {
+                content: "Page " counter(page) " of " counter(pages);
+                font-family: Arial, sans-serif;
+                font-size: 11px;
+                color: #333;
+            }
+        }
     </style>
 </head>
 <body onload="window.print()">

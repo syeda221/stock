@@ -45,8 +45,8 @@
                     <!-- Dispatch Location: {{ $stockOut->warehouse->name }} -->
                 </td>
                 <td width="40%" class="text-end">
-                    <strong>Pick List</strong><br>
-                    Date: {{ $stockOut->created_at->format('d.m.Y h:i A') }}
+                    <div class="picklist-title" style="font-size: 24px; font-weight: 700; line-height: 1.2;">Pick List</div>
+                    <div class="picklist-date" style="font-size: 14px; font-weight: 600; margin-top: 4px;">Date: {{ $stockOut->created_at->format('d.m.Y h:i A') }}</div>
                 </td>
             </tr>
         </table>
@@ -193,6 +193,16 @@
     }
 
     table { font-size: 11px !important; }
+
+    .picklist-title {
+        font-size: 24px !important;
+        font-weight: 700 !important;
+    }
+
+    .picklist-date {
+        font-size: 13px !important;
+        font-weight: 600 !important;
+    }
 
     @page {
         margin: 0.4cm 0.6cm 0.6cm 0.6cm;

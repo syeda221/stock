@@ -71,17 +71,20 @@
         table.data-table th {
             background: #34495e;
             color: white;
-            padding: 7px 5px;
+            padding: 6px 3px;
             text-align: left;
-            font-size: 10px;
+            font-size: 9px;
             font-weight: bold;
         }
         table.data-table td {
-            padding: 6px 5px;
+            padding: 5px 3px;
             border-bottom: 1px solid #ddd;
-            font-size: 10px;
+            font-size: 9px;
             word-wrap: break-word;
             overflow-wrap: break-word;
+        }
+        .nowrap {
+            white-space: nowrap;
         }
         table.data-table tr:nth-child(even) {
             background: #f9f9f9;
@@ -308,35 +311,35 @@
     <table class="data-table">
         <thead>
             <tr>
-                <th style="width: 30px;">#</th>
-                <th style="width: 80px;">Item Code</th>
-                <th style="width: 30%;">Product Name</th>
+                <th style="width: 3%;">#</th>
+                <th style="width: 9%;" class="nowrap">Item Code</th>
+                <th style="width: 21%;">Product Name</th>
                 <!-- <th style="width: 80px;">SAP Batch</th> -->
-                <th style="width: 80px;">Vendor Batch</th>
-                <th style="width: 50px;">PO</th>
-                <th style="width: 50px;">IBD</th>
-                <th style="width: 50px;" class="text-center">Units</th>
-                <th style="width: 50px;" class="text-center">Pack Size</th>
-                <th style="width: 70px;" class="text-center">Total Qty</th>
-                <th style="width: 100px;" class="text-center">MFG / EXP</th>
-                <th style="width: 60px;" class="text-center">QC Status</th>
+                <th style="width: 10%;" class="nowrap">Vendor Batch</th>
+                <th style="width: 8%;" class="nowrap">PO</th>
+                <th style="width: 8%;" class="nowrap">IBD</th>
+                <th style="width: 6%;" class="text-center nowrap">Units</th>
+                <th style="width: 6%;" class="text-center nowrap">Pack Size</th>
+                <th style="width: 8%;" class="text-center nowrap">Total Qty</th>
+                <th style="width: 13%;" class="text-center">MFG / EXP</th>
+                <th style="width: 8%;" class="text-center nowrap">QC Status</th>
             </tr>
         </thead>
         <tbody>
             @foreach($groupedItems as $i => $item)
             <tr>
                 <td>{{ $i + 1 }}</td>
-                <td>{{ $item->product->item_code ?? '-' }}</td>
+                <td class="nowrap">{{ $item->product->item_code ?? '-' }}</td>
                 <td>{{ $item->product->name ?? '-' }}</td>
                 <!-- <td>{{ $item->sap_batch ?? '-' }}</td> -->
-                <td>{{ $item->vendor_batch ?? '-' }}</td>
-                <td>{{ $item->po_no ?? '-' }}</td>
-                <td>{{ $item->ibd_no ?? '-' }}</td>
-                <td class="text-center">{{ number_format($item->units_received) }}</td>
-                <td class="text-center">{{ $item->pack_size_snapshot ?? '-' }}</td>
-                <td class="text-center">{{ number_format($item->total_quantity, 2) }}</td>
+                <td class="nowrap">{{ $item->vendor_batch ?? '-' }}</td>
+                <td class="nowrap">{{ $item->po_no ?? '-' }}</td>
+                <td class="nowrap">{{ $item->ibd_no ?? '-' }}</td>
+                <td class="text-center nowrap">{{ number_format($item->units_received) }}</td>
+                <td class="text-center nowrap">{{ $item->pack_size_snapshot ?? '-' }}</td>
+                <td class="text-center nowrap">{{ number_format($item->total_quantity, 2) }}</td>
                 <td class="text-center">{{ $item->mfg_date ? \Carbon\Carbon::parse($item->mfg_date)->format('d.m.Y') : '-' }} / {{ $item->expiry_date ? \Carbon\Carbon::parse($item->expiry_date)->format('d.m.Y') : '-' }}</td>
-                <td class="text-center">
+                <td class="text-center nowrap">
                     @if($item->quality_clearance == 'pending')
                         <span class="badge badge-pending">PENDING</span>
                     @elseif($item->quality_clearance == 'approved')

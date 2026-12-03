@@ -71,17 +71,20 @@
         table.data-table th {
             background: #c0392b;
             color: white;
-            padding: 7px 5px;
+            padding: 6px 3px;
             text-align: left;
-            font-size: 10px;
+            font-size: 9px;
             font-weight: bold;
         }
         table.data-table td {
-            padding: 6px 5px;
+            padding: 5px 3px;
             border-bottom: 1px solid #ddd;
-            font-size: 10px;
+            font-size: 9px;
             word-wrap: break-word;
             overflow-wrap: break-word;
+        }
+        .nowrap {
+            white-space: nowrap;
         }
         table.data-table tr:nth-child(even) {
             background: #f9f9f9;
@@ -281,16 +284,17 @@
     <table class="data-table">
         <thead>
             <tr>
-                <th style="width: 30px;">#</th>
-                <th style="width: 30%;">Product Name</th>
-                <th style="width: 80px;">SAP Batch</th>
-                <th style="width: 80px;">Vendor Batch</th>
-                <th style="width: 60px;" class="text-right">Units</th>
-                <th style="width: 50px;" class="text-right">Pack Size</th>
-                <th style="width: 50px;" class="text-right">Pallets</th>
-                <th style="width: 80px;" class="text-right">Dispatch Qty</th>
-                <th style="width: 100px;">Warehouse Row</th>
-                <th>Remarks</th>
+                <th style="width: 3%;">#</th>
+                <th style="width: 9%;" class="nowrap">Item Code</th>
+                <th style="width: 20%;">Product Name</th>
+                <th style="width: 10%;" class="nowrap">SAP Batch</th>
+                <th style="width: 10%;" class="nowrap">Vendor Batch</th>
+                <th style="width: 6%;" class="text-right nowrap">Units</th>
+                <th style="width: 6%;" class="text-right nowrap">Pack Size</th>
+                <th style="width: 6%;" class="text-right nowrap">Pallets</th>
+                <th style="width: 9%;" class="text-right nowrap">Dispatch Qty</th>
+                <th style="width: 11%;">Warehouse Row</th>
+                <th style="width: 10%;">Remarks</th>
             </tr>
         </thead>
         <tbody>
@@ -314,6 +318,7 @@
                         ->values();
 
                     return (object) [
+                        'item_code' => optional($first->product)->item_code ?? '-',
                         'product_name' => $first->product->name ?? '-',
                         'sap_batch' => $first->sap_batch ?? '-',
                         'vendor_batch' => $first->vendor_batch ?? '-',
@@ -329,13 +334,14 @@
             @foreach($groupedPdfItems as $i => $item)
             <tr>
                 <td>{{ $i + 1 }}</td>
+                <td class="nowrap">{{ $item->item_code }}</td>
                 <td>{{ $item->product_name }}</td>
-                <td>{{ $item->sap_batch }}</td>
-                <td>{{ $item->vendor_batch }}</td>
-                <td class="text-right">{{ number_format($item->units_dispatch) }}</td>
-                <td class="text-right">{{ $item->pack_size_snapshot }}</td>
-                <td class="text-right">{{ number_format($item->pallets_returned) }}</td>
-                <td class="text-right">{{ number_format($item->dispatch_quantity, 2) }}</td>
+                <td class="nowrap">{{ $item->sap_batch }}</td>
+                <td class="nowrap">{{ $item->vendor_batch }}</td>
+                <td class="text-right nowrap">{{ number_format($item->units_dispatch) }}</td>
+                <td class="text-right nowrap">{{ $item->pack_size_snapshot }}</td>
+                <td class="text-right nowrap">{{ number_format($item->pallets_returned) }}</td>
+                <td class="text-right nowrap">{{ number_format($item->dispatch_quantity, 2) }}</td>
                 <td>{{ $item->warehouse_rows }}</td>
                 <td>{{ $item->remarks }}</td>
             </tr>

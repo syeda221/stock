@@ -47,8 +47,8 @@
                     </p>
                 </td>
                 <td width="40%" class="text-end">
-                    <strong>Put Away</strong><br>
-                    Date: {{ optional($stockIn->created_at)->format('d.m.Y h:i A') ?? '-' }}
+                    <div class="putaway-title" style="font-size: 24px; font-weight: 700; line-height: 1.2;">Put Away</div>
+                    <div class="putaway-date" style="font-size: 14px; font-weight: 600; margin-top: 4px;">Date: {{ optional($stockIn->created_at)->format('d.m.Y h:i A') ?? '-' }}</div>
                 </td>
             </tr>
         </table>
@@ -208,9 +208,25 @@
 
     table { font-size: 11px !important; }
 
+    .putaway-title {
+        font-size: 24px !important;
+        font-weight: 700 !important;
+    }
+
+    .putaway-date {
+        font-size: 13px !important;
+        font-weight: 600 !important;
+    }
+
     @page {
-        margin: 0.8cm;
+        margin: 0.8cm 0.8cm 1.3cm 0.8cm;
         size: auto;
+        @bottom-center {
+            content: "Page " counter(page) " of " counter(pages);
+            font-family: Arial, sans-serif;
+            font-size: 11px;
+            color: #333;
+        }
     }
 }
 </style>

@@ -23,6 +23,8 @@
             </div>
         </div>
 
+        <h4 class="text-center fw-bold text-uppercase mb-3" style="font-size: 20px; letter-spacing: 0.5px;">Gate Pass Outbound</h4>
+
         <hr class="mb-4" style="border-top: 2px solid #eee;">
 
         <!-- DC Details -->
@@ -94,21 +96,33 @@
             <thead class="table-light">
                 <tr>
                     <th style="width: 5%; text-align: center;">#</th>
-                    <th style="width: 20%; text-align: left;">Item Code</th>
-                    <th style="width: 40%; text-align: left;">Description</th>
-                    <th style="width: 15%; text-align: left;">Unit Dispatch</th>
-                    <th style="width: 20%; text-align: right;">Total Qty</th>
+                    <th style="width: 14%; text-align: left;">Item Code</th>
+                    <th style="width: 31%; text-align: left;">Description</th>
+                    <th style="width: 14%; text-align: left;">Vendor Batch</th>
+                    <th style="width: 12%; text-align: left;">PO #</th>
+                    <th style="width: 12%; text-align: left;">Unit Dispatch</th>
+                    <th style="width: 12%; text-align: right;">Total Qty</th>
                 </tr>
             </thead>
             <tbody>
                 @php 
                     $totalUnits = 0;
                     $totalQty = 0;
-                    $groupedItems = $stockOut->items->groupBy('product_id')->map(function ($group) {
+                    $groupedItems = $stockOut->items->groupBy('product_id')->map(function ($group) use ($stockOut) {
                         $first = $group->first();
+                        $vendorBatches = $group->map(fn($it) => $it->vendor_batch ?? $it->sap_batch)
+                            ->filter(fn($v) => $v !== null && trim((string) $v) !== '' && $v !== '-')
+                            ->unique()
+                            ->values();
+                        $poNumbers = $group->map(fn($it) => $it->po_resolved ?? $stockOut->po_no)
+                            ->filter(fn($v) => $v !== null && trim((string) $v) !== '' && $v !== '-')
+                            ->unique()
+                            ->values();
                         return (object) [
                             'item_code'         => optional($first->product)->item_code ?? '-',
                             'description'       => optional($first->product)->name ?? '-',
+                            'vendor_batch'      => $vendorBatches->isNotEmpty() ? $vendorBatches->implode(', ') : '-',
+                            'po_no'             => $poNumbers->isNotEmpty() ? $poNumbers->implode(', ') : '-',
                             'units_dispatch'    => $group->sum('units_dispatch'),
                             'dispatch_quantity' => $group->sum('dispatch_quantity'),
                         ];
@@ -123,12 +137,14 @@
                     <td style="text-align: center;">{{ $i+1 }}</td>
                     <td style="text-align: left;">{{ $item->item_code }}</td>
                     <td style="text-align: left;">{{ $item->description }}</td>
+                    <td style="text-align: left;">{{ $item->vendor_batch }}</td>
+                    <td style="text-align: left;">{{ $item->po_no }}</td>
                     <td style="text-align: left;">{{ $item->units_dispatch }}</td>
                     <td style="text-align: right;">{{ number_format($item->dispatch_quantity, 3) }}</td>
                 </tr>
                 @endforeach
                 <tr class="fw-bold">
-                    <td colspan="3" style="text-align: right;">TOTAL</td>
+                    <td colspan="5" style="text-align: right;">TOTAL</td>
                     <td style="text-align: left;">{{ $totalUnits }}</td>
                     <td style="text-align: right;">{{ number_format($totalQty, 3) }}</td>
                 </tr>
