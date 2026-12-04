@@ -13,12 +13,14 @@ class UserSeeder extends Seeder
      */
     public function run(): void
     {
-        DB::table('users')->insert([
-            'name' => 'Admin User',
-            'email' => 'admin@example.com',
-            'password' => Hash::make('password123'), // make sure to hash the password
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        if (DB::table('users')->where('email', 'admin@example.com')->doesntExist()) {
+            DB::table('users')->insert([
+                'name' => 'Admin User',
+                'email' => 'admin@example.com',
+                'password' => Hash::make('password123'), // make sure to hash the password
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
     }
 }
