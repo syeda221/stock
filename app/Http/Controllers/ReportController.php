@@ -167,6 +167,46 @@ class ReportController extends Controller
     }
 
     /**
+     * Reconcile per-pallet ledger balances against the item's actual remaining balance_quantity.
+     * Drains any unaccounted deductions (e.g. dispatches with null/mismatched pallet_position)
+     * sequentially from the earliest pallet upwards so Stock Ledger matches Warehouse Details.
+     */
+    private function reconcileLedgerPalletBalances(array $clones, float $actualTotalBalance): void
+    {
+        if (empty($clones)) {
+            return;
+        }
+
+        if ($actualTotalBalance <= 0.0001) {
+            foreach ($clones as $clone) {
+                $clone->balance_quantity = 0;
+            }
+            return;
+        }
+
+        $sumTentative = 0.0;
+        foreach ($clones as $clone) {
+            $sumTentative += (float) $clone->balance_quantity;
+        }
+
+        if ($sumTentative > $actualTotalBalance + 0.0001) {
+            $unaccountedOut = $sumTentative - $actualTotalBalance;
+            foreach ($clones as $clone) {
+                if ($unaccountedOut <= 0.0001) {
+                    break;
+                }
+                $current = (float) $clone->balance_quantity;
+                if ($current <= 0) {
+                    continue;
+                }
+                $take = min($unaccountedOut, $current);
+                $clone->balance_quantity = round($current - $take, 4);
+                $unaccountedOut -= $take;
+            }
+        }
+    }
+
+    /**
      * Parse an invoice filter input (array, comma-separated string, or single string) into clean trimmed values.
      */
     private function parseInvoiceFilter($input): array
@@ -2027,6 +2067,7 @@ $item->hold_stock ? 'Yes' : 'No',
                 $itemDispatches = $dispatchSums->get($entry->id) ?? collect();
                 $transferOutTotal = $transferSums->has($entry->id) ? (float) $transferSums->get($entry->id)->qty_out : 0;
 
+                $palletClones = [];
                 for ($p = $entry->pallet_start; $p <= $actualEnd; $p++) {
                     $clone = clone $entry;
                     $clone->pallet_start = $p;
@@ -2077,6 +2118,11 @@ $item->hold_stock ? 'Yes' : 'No',
                             $clone->warehouse_display = $firstPallet . ($displayP > 1 ? ' - P' . $displayP : '');
                         }
                     }
+                    $palletClones[] = $clone;
+                }
+
+                $this->reconcileLedgerPalletBalances($palletClones, $totalBalance);
+                foreach ($palletClones as $clone) {
                     $expandedInbound->push($clone);
                 }
             } else {
@@ -2487,6 +2533,7 @@ $item->hold_stock ? 'Yes' : 'No',
                     ->where('stock_in_item_id', $entry->id)
                     ->sum('quantity');
 
+                $palletClones = [];
                 for ($p = $entry->pallet_start; $p <= $actualEnd; $p++) {
                     $clone = clone $entry;
                     $clone->pallet_start = $p;
@@ -2538,6 +2585,11 @@ $item->hold_stock ? 'Yes' : 'No',
                             $clone->warehouse_display = $firstPallet . ($displayP > 1 ? ' - P' . $displayP : '');
                         }
                     }
+                    $palletClones[] = $clone;
+                }
+
+                $this->reconcileLedgerPalletBalances($palletClones, $totalBalance);
+                foreach ($palletClones as $clone) {
                     $expandedInbound->push($clone);
                 }
             } else {
