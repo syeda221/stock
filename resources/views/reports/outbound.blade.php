@@ -2,6 +2,35 @@
 
 @section('content')
 
+<!-- Select2 CSS -->
+<link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+<style>
+    .select2-container--default .select2-selection--multiple {
+        border: 1px solid #ced4da !important;
+        min-height: 38px !important;
+        border-radius: 0.375rem !important;
+        padding: 2px 6px;
+        background-color: #ffffff;
+    }
+    .select2-container--default .select2-selection--multiple .select2-selection__choice {
+        background-color: #eff6ff !important;
+        border: 1px solid #bfdbfe !important;
+        color: #1e40af !important;
+        border-radius: 6px !important;
+        padding: 2px 8px !important;
+        font-weight: 600;
+        font-size: 12px;
+    }
+    .select2-container--default .select2-selection--multiple .select2-selection__choice__remove {
+        color: #1d4ed8 !important;
+        margin-right: 5px !important;
+    }
+    .select2-container--default.select2-container--focus .select2-selection--multiple {
+        border-color: #86b7fe !important;
+        box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.25) !important;
+    }
+</style>
+
 <div class="container-fluid">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
@@ -9,12 +38,17 @@
             <p class="text-muted mb-0">View and analyze outbound stock transactions</p>
         </div>
         <div class="d-flex gap-2">
-            <form method="GET" action="{{ route('reports.outbound.export') }}" class="d-inline">
+            <form method="GET" action="{{ route('reports.outbound.export') }}" class="d-inline" id="outboundExportForm">
                 <input type="hidden" name="date_from" value="{{ request('date_from') }}">
                 <input type="hidden" name="date_to" value="{{ request('date_to') }}">
                 <input type="hidden" name="customer_id" value="{{ request('customer_id') }}">
                 <input type="hidden" name="warehouse_id" value="{{ request('warehouse_id') }}">
-                <input type="hidden" name="invoice_no" value="{{ request('invoice_no') }}">
+                @php
+                    $reqOutInvoices = (array)(request('outbound_invoice') ?? request('invoice_no'));
+                @endphp
+                @foreach($reqOutInvoices as $invVal)
+                    <input type="hidden" name="outbound_invoice[]" value="{{ $invVal }}">
+                @endforeach
                 <button type="submit" class="btn btn-success">
                     <i class="bi bi-file-earmark-excel me-2"></i>Export to Excel
                 </button>
@@ -112,18 +146,29 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="col-md-3">
-                        <label class="form-label fw-semibold">Invoice No</label>
-                        <div class="position-relative">
-                            <input type="text"
-                                   id="invoice_search"
-                                   name="invoice_no"
-                                   class="form-control"
-                                   placeholder="Search invoice..."
-                                   value="{{ request('invoice_no') }}"
-                                   autocomplete="off">
-                            <div id="invoice_suggestions" class="dropdown-menu w-100" style="max-height: 300px; overflow-y: auto;"></div>
-                        </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold d-flex justify-content-between">
+                            <span>Invoice No</span>
+                            <span class="text-muted fw-normal small">(Select multiple or type search)</span>
+                        </label>
+                        @php
+                            $selectedOutboundInvoices = (array)(request('outbound_invoice') ?? request('invoice_no'));
+                            if (count($selectedOutboundInvoices) == 1 && strpos($selectedOutboundInvoices[0], ',') !== false) {
+                                $selectedOutboundInvoices = array_map('trim', explode(',', $selectedOutboundInvoices[0]));
+                            }
+                        @endphp
+                        <select name="outbound_invoice[]" id="outbound_invoice_select" class="form-control select2-multi" multiple="multiple">
+                            @foreach($outboundInvoicesList as $inv)
+                                <option value="{{ $inv }}" {{ in_array($inv, $selectedOutboundInvoices) ? 'selected' : '' }}>
+                                    {{ $inv }}
+                                </option>
+                            @endforeach
+                            @foreach($selectedOutboundInvoices as $selInv)
+                                @if(!in_array($selInv, $outboundInvoicesList->toArray()) && !empty($selInv))
+                                    <option value="{{ $selInv }}" selected>{{ $selInv }}</option>
+                                @endif
+                            @endforeach
+                        </select>
                     </div>
                     <div class="col-md-3 d-flex align-items-end gap-2">
                         <button type="submit" class="btn btn-primary flex-fill">
@@ -335,6 +380,8 @@
 </style>
 
 @push('scripts')
+<!-- Select2 JS -->
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 <script>
 function toggleOutboundItems(id) {
     const row = document.getElementById('oitems-' + id);
@@ -350,74 +397,13 @@ function toggleOutboundItems(id) {
     }
 }
 
-document.addEventListener('DOMContentLoaded', function() {
-    const invoiceInput = document.getElementById('invoice_search');
-    const suggestionsDiv = document.getElementById('invoice_suggestions');
-    let debounceTimer;
-
-    if (!invoiceInput) return;
-
-    // Debounced search function
-    invoiceInput.addEventListener('input', function() {
-        const searchTerm = this.value.trim();
-
-        clearTimeout(debounceTimer);
-
-        if (searchTerm.length < 2) {
-            suggestionsDiv.classList.remove('show');
-            suggestionsDiv.innerHTML = '';
-            return;
-        }
-
-        // Show loading state
-        suggestionsDiv.innerHTML = '<div class="dropdown-item text-center"><span class="spinner-border spinner-border-sm" role="status"></span> Searching...</div>';
-        suggestionsDiv.classList.add('show');
-
-        debounceTimer = setTimeout(() => {
-            fetch(`{{ route('reports.outbound.invoice.suggestions') }}?q=${encodeURIComponent(searchTerm)}`)
-                .then(response => response.json())
-                .then(data => {
-                    if (data.length === 0) {
-                        suggestionsDiv.innerHTML = '<div class="dropdown-item text-muted">No invoices found</div>';
-                    } else {
-                        suggestionsDiv.innerHTML = data.map(item => `
-                            <a href="#" class="dropdown-item" data-invoice="${item.invoice}">
-                                <div class="invoice-label">${item.invoice}</div>
-                                <div class="invoice-meta">${item.customer} • ${item.date}</div>
-                            </a>
-                        `).join('');
-
-                        // Add click handlers to suggestions
-                        suggestionsDiv.querySelectorAll('.dropdown-item').forEach(item => {
-                            item.addEventListener('click', function(e) {
-                                e.preventDefault();
-                                const invoice = this.dataset.invoice;
-                                invoiceInput.value = invoice;
-                                suggestionsDiv.classList.remove('show');
-                                suggestionsDiv.innerHTML = '';
-                            });
-                        });
-                    }
-                })
-                .catch(error => {
-                    console.error('Error fetching suggestions:', error);
-                    suggestionsDiv.innerHTML = '<div class="dropdown-item text-danger">Error loading suggestions</div>';
-                });
-        }, 300);
-    });
-
-    // Close suggestions when clicking outside
-    document.addEventListener('click', function(e) {
-        if (!invoiceInput.contains(e.target) && !suggestionsDiv.contains(e.target)) {
-            suggestionsDiv.classList.remove('show');
-        }
-    });
-
-    // Show suggestions on focus if there's text
-    invoiceInput.addEventListener('focus', function() {
-        if (this.value.trim().length >= 2) {
-            this.dispatchEvent(new Event('input'));
-        }
+$(document).ready(function() {
+    $('.select2-multi').select2({
+        placeholder: "Select or search multiple invoices...",
+        tags: true,
+        tokenSeparators: [',', ' '],
+        allowClear: true,
+        width: '100%'
     });
 });
 

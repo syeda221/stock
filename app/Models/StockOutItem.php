@@ -76,9 +76,20 @@ class StockOutItem extends Model
     // ✅ UOM snapshot (future-proof)
     public function getUomResolvedAttribute()
     {
-        return $this->uom_snapshot
-            ?? optional($this->product->uom)->code
-            ?? '-';
+        $snapshot = is_string($this->uom_snapshot) ? trim($this->uom_snapshot) : $this->uom_snapshot;
+        if (!empty($snapshot) && $snapshot !== '-') {
+            return $snapshot;
+        }
+
+        $sourceSnapshot = optional($this->sourceStockInItem)->uom_snapshot;
+        if (is_string($sourceSnapshot)) {
+            $sourceSnapshot = trim($sourceSnapshot);
+        }
+        if (!empty($sourceSnapshot) && $sourceSnapshot !== '-') {
+            return $sourceSnapshot;
+        }
+
+        return $this->product?->uom?->name ?? '-';
     }
 
     public function getSpecificPalletAttribute()

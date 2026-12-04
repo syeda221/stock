@@ -166,6 +166,30 @@ class ReportController extends Controller
         return view('reports.inbound', compact('stockIns', 'summary', 'vendors', 'warehouses', 'inboundInvoicesList'));
     }
 
+    /**
+     * Parse an invoice filter input (array, comma-separated string, or single string) into clean trimmed values.
+     */
+    private function parseInvoiceFilter($input): array
+    {
+        if (empty($input)) {
+            return [];
+        }
+
+        $cleanInvoices = [];
+        foreach ((array) $input as $item) {
+            if (is_string($item)) {
+                foreach (explode(',', $item) as $part) {
+                    $trimmed = trim($part);
+                    if ($trimmed !== '') {
+                        $cleanInvoices[] = $trimmed;
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique($cleanInvoices));
+    }
+
     public function outbound(Request $request)
     {
         $query = StockOut::with(['customer', 'warehouse', 'toWarehouse', 'transporter', 'items.product']);
@@ -187,11 +211,17 @@ class ReportController extends Controller
             $query->where('warehouse_id', $request->warehouse_id);
         }
 
-        if ($request->filled('invoice_no')) {
-            $query->where(function($q) use ($request) {
-                $q->where('dispatched_invoice_no', 'like', '%' . $request->invoice_no . '%')
-                  ->orWhere('delivery_no', 'like', '%' . $request->invoice_no . '%')
-                  ->orWhere('gatepass_no', 'like', '%' . $request->invoice_no . '%');
+        $cleanInvoices = $this->parseInvoiceFilter($request->outbound_invoice ?? $request->invoice_no);
+        if (!empty($cleanInvoices)) {
+            $query->where(function($q) use ($cleanInvoices) {
+                $q->whereIn('dispatched_invoice_no', $cleanInvoices)
+                  ->orWhereIn('delivery_no', $cleanInvoices)
+                  ->orWhereIn('gatepass_no', $cleanInvoices);
+                foreach ($cleanInvoices as $inv) {
+                    $q->orWhere('dispatched_invoice_no', 'like', '%' . $inv . '%')
+                      ->orWhere('delivery_no', 'like', '%' . $inv . '%')
+                      ->orWhere('gatepass_no', 'like', '%' . $inv . '%');
+                }
             });
         }
 
@@ -216,11 +246,16 @@ class ReportController extends Controller
         if ($request->filled('warehouse_id')) {
             $baseQuery->where('warehouse_id', $request->warehouse_id);
         }
-        if ($request->filled('invoice_no')) {
-            $baseQuery->where(function($q) use ($request) {
-                $q->where('dispatched_invoice_no', 'like', '%' . $request->invoice_no . '%')
-                  ->orWhere('delivery_no', 'like', '%' . $request->invoice_no . '%')
-                  ->orWhere('gatepass_no', 'like', '%' . $request->invoice_no . '%');
+        if (!empty($cleanInvoices)) {
+            $baseQuery->where(function($q) use ($cleanInvoices) {
+                $q->whereIn('dispatched_invoice_no', $cleanInvoices)
+                  ->orWhereIn('delivery_no', $cleanInvoices)
+                  ->orWhereIn('gatepass_no', $cleanInvoices);
+                foreach ($cleanInvoices as $inv) {
+                    $q->orWhere('dispatched_invoice_no', 'like', '%' . $inv . '%')
+                      ->orWhere('delivery_no', 'like', '%' . $inv . '%')
+                      ->orWhere('gatepass_no', 'like', '%' . $inv . '%');
+                }
             });
         }
 
@@ -238,7 +273,27 @@ class ReportController extends Controller
         $customers = \App\Models\Customer::orderBy('name', 'asc')->get();
         $warehouses = \App\Models\Warehouse::orderBy('name', 'asc')->get();
 
-        return view('reports.outbound', compact('stockOuts', 'summary', 'customers', 'warehouses'));
+        $outboundInvoicesList = DB::table('stock_outs')
+            ->whereNotNull('dispatched_invoice_no')
+            ->where('dispatched_invoice_no', '!=', '')
+            ->pluck('dispatched_invoice_no')
+            ->concat(
+                DB::table('stock_outs')
+                    ->whereNotNull('delivery_no')
+                    ->where('delivery_no', '!=', '')
+                    ->pluck('delivery_no')
+            )
+            ->concat(
+                DB::table('stock_outs')
+                    ->whereNotNull('gatepass_no')
+                    ->where('gatepass_no', '!=', '')
+                    ->pluck('gatepass_no')
+            )
+            ->unique()
+            ->sort()
+            ->values();
+
+        return view('reports.outbound', compact('stockOuts', 'summary', 'customers', 'warehouses', 'outboundInvoicesList'));
     }
 
     public function inboundExport(Request $request)
@@ -335,10 +390,11 @@ class ReportController extends Controller
             }
             if ($item->stockIn->source_type === 'inbound') {
                 $rw = $rowLetterMap[$rowKey] ?? '';
-                $wp = substr(\App\Models\Warehouse::getPrefix($whId, $item->warehouse->name ?? null, $item->warehouseRow->row_name ?? null), 1);
+                $wp = substr(\App\Models\Warehouse::getPrefix($whId, $item->warehouse?->name, $item->warehouseRow?->row_name), 1);
                 $inboundPositions[$item->id] = [
                     'start' => $palletStart, 'end' => $palletEnd,
                     'letter' => $rw, 'wh_padded' => $wp,
+                    'row_key' => $rowKey,
                 ];
             }
         }
@@ -350,7 +406,7 @@ class ReportController extends Controller
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
         ];
 
-        $callback = function() use ($stockIns, $inboundPositions) {
+        $callback = function() use ($stockIns, $inboundPositions, $rowDigitsMap) {
             $file = fopen('php://output', 'w');
             
             // Header row
@@ -416,13 +472,13 @@ class ReportController extends Controller
                             $assignedQty += $palletQty;
                             $assignedBalance += $palletBalance;
 
-                            $psPadded = str_pad($p, $rowDigitsMap[$rowKey] ?? 3, '0', STR_PAD_LEFT);
+                            $psPadded = str_pad($p, $rowDigitsMap[$pos['row_key']] ?? 3, '0', STR_PAD_LEFT);
                             $rowNameStr = $item->warehouseRow->row_name ?? '';
                             $wName = (strpos($rowNameStr, '.') !== false) ? explode('.', $rowNameStr)[0] : "W{$whPadded}";
                             $warehouseDisplay = "{$wName}.{$rowLetter}{$psPadded}";
 
                             fputcsv($file, [
-                                $stockIn->created_at->format('d.m.Y h:i A'),
+                                $stockIn->created_at?->format('d.m.Y h:i A') ?? '',
                                 $item->product?->item_code ?? '',
                                 $item->product?->name ?? '',
                                 $warehouseDisplay,
@@ -545,11 +601,17 @@ $item->hold_stock ? 'Yes' : 'No',
         if ($request->filled('warehouse_id')) {
             $query->where('warehouse_id', $request->warehouse_id);
         }
-        if ($request->filled('invoice_no')) {
-            $query->where(function($q) use ($request) {
-                $q->where('dispatched_invoice_no', 'like', '%' . $request->invoice_no . '%')
-                  ->orWhere('delivery_no', 'like', '%' . $request->invoice_no . '%')
-                  ->orWhere('gatepass_no', 'like', '%' . $request->invoice_no . '%');
+        $cleanInvoices = $this->parseInvoiceFilter($request->outbound_invoice ?? $request->invoice_no);
+        if (!empty($cleanInvoices)) {
+            $query->where(function($q) use ($cleanInvoices) {
+                $q->whereIn('dispatched_invoice_no', $cleanInvoices)
+                  ->orWhereIn('delivery_no', $cleanInvoices)
+                  ->orWhereIn('gatepass_no', $cleanInvoices);
+                foreach ($cleanInvoices as $inv) {
+                    $q->orWhere('dispatched_invoice_no', 'like', '%' . $inv . '%')
+                      ->orWhere('delivery_no', 'like', '%' . $inv . '%')
+                      ->orWhere('gatepass_no', 'like', '%' . $inv . '%');
+                }
             });
         }
 
@@ -564,7 +626,7 @@ $item->hold_stock ? 'Yes' : 'No',
         $outboundPositions = [];
         $allOutItems = \App\Models\StockOutItem::where('pallets_returned', '>', 0)
             ->whereNotNull('warehouse_row_id')
-            ->with('warehouseRow')
+            ->with('warehouse', 'warehouseRow')
             ->orderBy('created_at')
             ->get();
         foreach ($allOutItems as $item) {
@@ -574,7 +636,7 @@ $item->hold_stock ? 'Yes' : 'No',
             
             $rowKey = $whId . '-' . $row->row_name;
             $rw = $rowLetterMap[$rowKey] ?? '';
-            $wp = substr(\App\Models\Warehouse::getPrefix($whId, $item->warehouse->name ?? null, $row->row_name ?? null), 1);
+            $wp = substr(\App\Models\Warehouse::getPrefix($whId, $item->warehouse?->name, $row->row_name ?? null), 1);
             
             $palletStart = $item->pallet_position !== null ? (int)$item->pallet_position : 1;
             $palletCount = (int)$item->pallets_returned;
@@ -583,6 +645,7 @@ $item->hold_stock ? 'Yes' : 'No',
             $outboundPositions[$item->id] = [
                 'start' => $palletStart, 'end' => $palletEnd,
                 'letter' => $rw, 'wh_padded' => $wp,
+                'row_key' => $rowKey,
             ];
         }
 
@@ -593,7 +656,7 @@ $item->hold_stock ? 'Yes' : 'No',
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
         ];
 
-        $callback = function() use ($stockOuts, $outboundPositions) {
+        $callback = function() use ($stockOuts, $outboundPositions, $rowDigitsMap) {
             $file = fopen('php://output', 'w');
             
             // Header row
@@ -645,13 +708,13 @@ $item->hold_stock ? 'Yes' : 'No',
                             $remainingUnits -= $perPalletUnits;
                             $assignedQty += $palletQty;
 
-                            $psPadded = str_pad($p, $rowDigitsMap[$rowKey] ?? 3, '0', STR_PAD_LEFT);
+                            $psPadded = str_pad($p, $rowDigitsMap[$pos['row_key']] ?? 3, '0', STR_PAD_LEFT);
                             $rowNameStr = $item->warehouseRow->row_name ?? '';
                             $wName = (strpos($rowNameStr, '.') !== false) ? explode('.', $rowNameStr)[0] : "W{$whPadded}";
                             $warehouseDisplay = "{$wName}.{$rowLetter}{$psPadded}";
 
                             fputcsv($file, [
-                                $stockOut->created_at->format('d.m.Y h:i A'),
+                                $stockOut->created_at?->format('d.m.Y h:i A') ?? '',
                                 $item->product?->item_code ?? '',
                                 $item->product?->name ?? '',
                                 $warehouseDisplay,
