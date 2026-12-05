@@ -229,7 +229,8 @@ class OutboundController extends Controller
                   ->where(function ($q2) {
                       $q2->whereNull('expiry_date')
                          ->orWhere('expiry_date', '>=', now()->toDateString());
-                  });
+                  })
+                  ->orWhere('allow_expired_sale', true);
             });
         }
 
