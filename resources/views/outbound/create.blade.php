@@ -36,6 +36,10 @@
         background-color: #f8f9fa;
         color: #1e2125;
     }
+    .autocomplete-item.highlighted {
+        background-color: #0d6efd !important;
+        color: white !important;
+    }
     /* Fixed scrollable table container */
     .table-responsive-outbound {
         max-height: 270px;
@@ -524,12 +528,16 @@ autocompleteList.addEventListener('click', function(e) {
                 warehouseSelect.innerHTML = options;
                 warehouseSelect.value = "auto";
                 warehouseSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                // Move focus to Source Warehouse cell after product selection
+                setTimeout(() => warehouseSelect.focus(), 50);
             } else {
                 warehouseSelect.innerHTML = '<option value="">No Stock Available</option>';
+                setTimeout(() => warehouseSelect.focus(), 50);
             }
         })
         .catch(() => {
             warehouseSelect.innerHTML = '<option value="">Error loading stock</option>';
+            setTimeout(() => warehouseSelect.focus(), 50);
         });
 });
 
@@ -580,33 +588,178 @@ function calculateQty(row) {
     }
 }
 
-// Excel style Enter key navigation
+// ================= KEYBOARD NAVIGATION HELPERS =================
+
+// Get focusable elements in a cell (excluding readonly/disabled)
+function getCellFocusables(cell) {
+    return Array.from(cell.querySelectorAll('input:not([readonly]):not([disabled]), select:not([disabled]), button:not([disabled])'));
+}
+
+// Get all focusable elements in a table row (in document order)
+function getRowFocusables(row) {
+    const focusables = [];
+    row.querySelectorAll('td').forEach(td => {
+        getCellFocusables(td).forEach(el => focusables.push(el));
+    });
+    return focusables;
+}
+
+// Get all header form focusable elements (outside items table), in document order
+function getHeaderFocusables() {
+    return Array.from(document.querySelectorAll('#outboundForm input:not([readonly]):not([disabled]), #outboundForm select:not([disabled])'))
+        .filter(el => !el.closest('#itemsTable'));
+}
+
+// ================= ENTER KEY NAVIGATION =================
 document.addEventListener('keydown', function(e) {
     if (e.key === 'Enter') {
         const target = e.target;
-        if (target.tagName === 'INPUT' || target.tagName === 'SELECT') {
-            e.preventDefault();
+        if (target.tagName !== 'INPUT' && target.tagName !== 'SELECT') return;
 
-            const currentCell = target.closest('td');
-            const currentRow = target.closest('tr');
-            if (!currentCell || !currentRow) return;
-
-            const colIndex = Array.from(currentRow.children).indexOf(currentCell);
-            const nextRow = currentRow.nextElementSibling;
-
-            if (nextRow) {
-                const nextInput = nextRow.children[colIndex].querySelector('input:not([readonly]), select');
-                if (nextInput) nextInput.focus();
-            } else {
-                // If it is the last row, automatically add a new row and focus it
-                addRow();
-                setTimeout(() => {
-                    const allRows = document.querySelectorAll('#itemsTable tbody tr');
-                    const newRow = allRows[allRows.length - 1];
-                    const nextInput = newRow.children[colIndex].querySelector('input:not([readonly]), select');
-                    if (nextInput) nextInput.focus();
-                }, 100);
+        // Product search: if dropdown is open, select the highlighted/first item on Enter
+        if (target.classList.contains('product-search')) {
+            const dropdown = document.getElementById('global-product-autocomplete');
+            if (dropdown && dropdown.style.display === 'block') {
+                e.preventDefault();
+                const highlighted = dropdown.querySelector('.autocomplete-item.highlighted') ||
+                                    dropdown.querySelector('.autocomplete-item');
+                if (highlighted) {
+                    highlighted.click();
+                }
+                return;
             }
+        }
+
+        const row = target.closest('tr');
+        const inTable = row && row.parentElement && row.parentElement.id === 'itemsTable';
+
+        if (inTable) {
+            e.preventDefault();
+            const focusables = getRowFocusables(row);
+            const currentIndex = focusables.indexOf(target);
+
+            if (currentIndex >= 0 && currentIndex < focusables.length - 1) {
+                // Move to next focusable cell in same row (right)
+                focusables[currentIndex + 1].focus();
+            } else {
+                // End of row: move to first focusable of next row
+                const nextRow = row.nextElementSibling;
+                if (nextRow) {
+                    const nextFocusables = getRowFocusables(nextRow);
+                    if (nextFocusables.length > 0) {
+                        nextFocusables[0].focus();
+                    }
+                } else {
+                    // Last row: add new row and focus first cell
+                    addRow();
+                    setTimeout(() => {
+                        const allRows = document.querySelectorAll('#itemsTable tbody tr');
+                        const newRow = allRows[allRows.length - 1];
+                        const newFocusables = getRowFocusables(newRow);
+                        if (newFocusables.length > 0) {
+                            newFocusables[0].focus();
+                        }
+                    }, 100);
+                }
+            }
+            return;
+        }
+
+        // Header form (top form): Enter moves to next field down
+        const form = target.closest('#outboundForm');
+        if (form && !target.closest('#itemsTable')) {
+            e.preventDefault();
+            const focusables = getHeaderFocusables();
+            const currentIndex = focusables.indexOf(target);
+            if (currentIndex >= 0 && currentIndex < focusables.length - 1) {
+                focusables[currentIndex + 1].focus();
+            }
+        }
+    }
+});
+
+// ================= ARROW KEYS NAVIGATION (Excel style) =================
+document.addEventListener('keydown', function(e) {
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+
+    const target = e.target;
+    if (target.tagName !== 'INPUT' && target.tagName !== 'SELECT') return;
+
+    // Product search: navigate dropdown options with Up/Down when dropdown is open
+    if (target.classList.contains('product-search')) {
+        const dropdown = document.getElementById('global-product-autocomplete');
+        if (dropdown && dropdown.style.display === 'block' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            e.preventDefault();
+            const items = Array.from(dropdown.querySelectorAll('.autocomplete-item'));
+            if (items.length === 0) return;
+            const current = items.findIndex(it => it.classList.contains('highlighted'));
+            let nextIndex = current === -1
+                ? (e.key === 'ArrowDown' ? 0 : items.length - 1)
+                : current + (e.key === 'ArrowDown' ? 1 : -1);
+            nextIndex = (nextIndex + items.length) % items.length;
+
+            items.forEach(it => it.classList.remove('highlighted'));
+            items[nextIndex].classList.add('highlighted');
+            items[nextIndex].scrollIntoView({ block: 'nearest' });
+            return;
+        }
+    }
+
+    const row = target.closest('tr');
+    const inTable = row && row.parentElement && row.parentElement.id === 'itemsTable';
+
+    if (inTable) {
+        e.preventDefault();
+        const focusables = getRowFocusables(row);
+        const currentIndex = focusables.indexOf(target);
+        if (currentIndex === -1) return;
+
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            // Move within same row
+            let nextIndex = currentIndex + (e.key === 'ArrowRight' ? 1 : -1);
+            if (nextIndex >= 0 && nextIndex < focusables.length) {
+                focusables[nextIndex].focus();
+            }
+        } else {
+            // Up/Down: move to same cell in adjacent row
+            const nextRow = e.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
+            if (nextRow) {
+                const currentCell = target.closest('td');
+                const cellIndex = currentCell ? Array.from(currentCell.parentElement.children).indexOf(currentCell) : -1;
+                const nextFocusables = getRowFocusables(nextRow);
+
+                if (cellIndex >= 0) {
+                    const nextCell = nextRow.children[cellIndex];
+                    if (nextCell) {
+                        const cellFocusables = getCellFocusables(nextCell);
+                        if (cellFocusables.length > 0) {
+                            cellFocusables[0].focus();
+                        } else if (nextFocusables.length > 0) {
+                            nextFocusables[Math.min(currentIndex, nextFocusables.length - 1)].focus();
+                        }
+                    }
+                } else if (nextFocusables.length > 0) {
+                    nextFocusables[Math.min(currentIndex, nextFocusables.length - 1)].focus();
+                }
+            }
+        }
+        return;
+    }
+
+    // Header form: arrow keys move between fields
+    const form = target.closest('#outboundForm');
+    if (form && !target.closest('#itemsTable')) {
+        e.preventDefault();
+        const focusables = getHeaderFocusables();
+        const currentIndex = focusables.indexOf(target);
+        if (currentIndex === -1) return;
+
+        if (e.key === 'ArrowDown') {
+            const nextIndex = Math.min(currentIndex + 1, focusables.length - 1);
+            if (nextIndex !== currentIndex) focusables[nextIndex].focus();
+        } else if (e.key === 'ArrowUp') {
+            const nextIndex = Math.max(currentIndex - 1, 0);
+            if (nextIndex !== currentIndex) focusables[nextIndex].focus();
         }
     }
 });
