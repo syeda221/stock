@@ -116,11 +116,12 @@ class DashboardController extends Controller
         $warehouseCapacity = Warehouse::withCount('rows')
             ->get()
             ->map(function ($w) {
-                $used = \App\Models\StockInItem::with('product')
-                    ->where('warehouse_id', $w->id)
-                    ->where('balance_quantity', '>', 0)
-                    ->get()
-                    ->sum(fn($i) => \App\Models\StockInItem::computeActivePallets($i));
+                $used = \App\Models\StockInItem::countOccupiedPallets(
+                    \App\Models\StockInItem::with('product')
+                        ->where('warehouse_id', $w->id)
+                        ->where('balance_quantity', '>', 0)
+                        ->get()
+                );
                 $total = $w->rows->sum('pallet_capacity');
                 return [
                     'name' => $w->name,

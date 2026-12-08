@@ -197,7 +197,7 @@ class WarehouseController extends Controller
                     ->where('warehouse_id', $warehouse->id)
                     ->where('balance_quantity', '>', 0)
                     ->get();
-                $usedPallets = $items->sum(fn($i) => StockInItem::computeActivePallets($i));
+                $usedPallets = StockInItem::countOccupiedPallets($items);
                 $warehouse->used_pallets = (int) $usedPallets;
                 $warehouse->free_pallets = $warehouse->total_capacity
                     ? max(0, $warehouse->total_capacity - $usedPallets)
@@ -216,7 +216,7 @@ class WarehouseController extends Controller
                 ->where('warehouse_row_id', $row->id)
                 ->where('balance_quantity', '>', 0)
                 ->get();
-            $usedPallets = $items->sum(fn($i) => StockInItem::computeActivePallets($i));
+            $usedPallets = StockInItem::countOccupiedPallets($items);
             $row->used_pallets = (int) $usedPallets;
             $row->free_pallets = $row->pallet_capacity
                 ? max(0, $row->pallet_capacity - $usedPallets)
@@ -233,7 +233,7 @@ class WarehouseController extends Controller
             ->get();
             
         if ($unassignedItems->isNotEmpty()) {
-            $usedPallets = $unassignedItems->sum(fn($i) => StockInItem::computeActivePallets($i));
+            $usedPallets = StockInItem::countOccupiedPallets($unassignedItems);
             $rows->push((object)[
                 'id' => 'unassigned',
                 'row_name' => 'Unassigned Stock (No Row)',
@@ -261,7 +261,7 @@ class WarehouseController extends Controller
             }
 
             $items = $query->orderBy('id')->get();
-            $totalCapacity = $items->sum(fn($i) => StockInItem::computeActivePallets($i));
+            $totalCapacity = StockInItem::countOccupiedPallets($items);
             $row = (object)['pallet_capacity' => $totalCapacity, 'row_name' => 'Unassigned Stock'];
         } else {
             $row = WarehouseRow::findOrFail($rowId);
@@ -282,58 +282,8 @@ class WarehouseController extends Controller
 
 
         $totalCapacity = $row->pallet_capacity;
-        $occupied = [];
-        $cumulativeOffset = 0;
-
-        foreach ($items as $item) {
-            $product = $item->product;
-            $maxPerPallet = $product->cartons_per_pallet ?? null;
-
-            if ($item->pallet_start !== null) {
-                $start = $item->pallet_start;
-            } else {
-                $start = $cumulativeOffset + 1;
-            }
-
-            $activePallets = StockInItem::computeActivePallets($item);
-
-            $end = $start + $activePallets - 1;
-            $packSize = $item->pack_size_snapshot > 0 ? $item->pack_size_snapshot : 1;
-            $maxPerPalletInUnits = $maxPerPallet ? $maxPerPallet * $packSize : null;
-            $totalCapacityCheckInUnits = $maxPerPalletInUnits ? $item->pallets_used * $maxPerPalletInUnits : null;
-            $itemIsOverCapacity = $totalCapacityCheckInUnits && $item->balance_quantity > $totalCapacityCheckInUnits;
-
-            $currentPalletsArr = $item->getPalletBalances();
-
-            foreach ($currentPalletsArr as $idx => $qty) {
-                if ($qty <= 0) continue;
-                $i = $start + $idx;
-
-                $cartonQtyDisplay = $maxPerPallet ? $qty / $item->pack_size_snapshot : $qty;
-
-                $occupied[$i] = [
-                    'pallet_number' => $i,
-                    'product_name' => $product->name ?? '-',
-                    'item_code' => $product->item_code ?? '-',
-                    'sap_batch' => $item->sap_batch ?? '-',
-                    'vendor_batch' => $item->vendor_batch ?? '-',
-                    'carton_qty' => round($cartonQtyDisplay, 2),
-                    'carton_capacity' => $maxPerPallet,
-                    'is_empty' => false,
-                    'is_over_capacity' => $itemIsOverCapacity,
-                    'mfg_date' => $item->mfg_date ? \Carbon\Carbon::parse($item->mfg_date)->format('d.m.Y') : '—',
-                    'expiry_date' => $item->expiry_date ? \Carbon\Carbon::parse($item->expiry_date)->format('d.m.Y') : '—',
-                ];
-            }
-
-            $blockStart = $item->pallet_start !== null ? $item->pallet_start : $start;
-            if ($item->pallets_used > 0) {
-                $blockEnd = $blockStart + $item->pallets_used - 1;
-                if ($blockEnd > $cumulativeOffset) {
-                    $cumulativeOffset = $blockEnd;
-                }
-            }
-        }
+        // Same positioning logic as row cards / warehouse cards (single source of truth)
+        $occupied = StockInItem::buildOccupiedPallets($items);
 
         $palletData = [];
         $maxRenderPallet = (int) $totalCapacity;
@@ -381,7 +331,7 @@ class WarehouseController extends Controller
 
                 $byRow = $items->groupBy('warehouse_row_id');
 
-                $usedPallets = $items->sum(fn($i) => StockInItem::computeActivePallets($i));
+                $usedPallets = StockInItem::countOccupiedPallets($items);
                 $warehouse->used_pallets = (int) $usedPallets;
                 $warehouse->free_pallets = $warehouse->total_capacity
                     ? max(0, $warehouse->total_capacity - $usedPallets)
@@ -390,7 +340,7 @@ class WarehouseController extends Controller
 
                 $warehouse->rows->each(function ($row) use ($byRow) {
                     $rowItems = $byRow->get($row->id, collect());
-                    $used = $rowItems->sum(fn($i) => StockInItem::computeActivePallets($i));
+                    $used = StockInItem::countOccupiedPallets($rowItems);
                     $row->used_pallets = (int) $used;
                     $row->free_pallets = $row->pallet_capacity
                         ? max(0, $row->pallet_capacity - $used)
@@ -400,7 +350,7 @@ class WarehouseController extends Controller
                 // Add virtual row for unassigned stock in PDF
                 $unassignedItems = $byRow->get('', collect()); // null keys in groupBy are cast to empty string
                 if ($unassignedItems->isNotEmpty()) {
-                    $used = $unassignedItems->sum(fn($i) => StockInItem::computeActivePallets($i));
+                    $used = StockInItem::countOccupiedPallets($unassignedItems);
                     $warehouse->rows->push((object)[
                         'id' => 'unassigned',
                         'row_name' => 'Unassigned Stock (No Row)',

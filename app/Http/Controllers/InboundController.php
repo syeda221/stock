@@ -195,11 +195,12 @@ class InboundController extends Controller
         $warehouses = Warehouse::where('status', 1)->with('rows')->orderBy('name')->get();
 
         $warehouseData = $warehouses->map(function ($w) {
-            $usedPallets = StockInItem::with('product')
-                ->where('warehouse_id', $w->id)
-                ->where('balance_quantity', '>', 0)
-                ->get()
-                ->sum(fn($i) => StockInItem::computeActivePallets($i));
+            $usedPallets = StockInItem::countOccupiedPallets(
+                StockInItem::with('product')
+                    ->where('warehouse_id', $w->id)
+                    ->where('balance_quantity', '>', 0)
+                    ->get()
+            );
             $freePallets = $w->total_capacity ? max(0, $w->total_capacity - $usedPallets) : PHP_INT_MAX;
             return [
                 'id' => $w->id,
@@ -760,11 +761,12 @@ class InboundController extends Controller
 
         $warehouses = Warehouse::where('status', 1)->with('rows')->orderBy('name')->get();
         $warehouseData = $warehouses->map(function ($w) {
-            $usedPallets = StockInItem::with('product')
-                ->where('warehouse_id', $w->id)
-                ->where('balance_quantity', '>', 0)
-                ->get()
-                ->sum(fn($i) => StockInItem::computeActivePallets($i));
+            $usedPallets = StockInItem::countOccupiedPallets(
+                StockInItem::with('product')
+                    ->where('warehouse_id', $w->id)
+                    ->where('balance_quantity', '>', 0)
+                    ->get()
+            );
             $freePallets = $w->total_capacity ? max(0, $w->total_capacity - $usedPallets) : PHP_INT_MAX;
             return [
                 'id' => $w->id,

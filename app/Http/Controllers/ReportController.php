@@ -2902,11 +2902,12 @@ $item->hold_stock ? 'Yes' : 'No',
 
         foreach ($warehouses as $wh) {
             // Get total occupied pallets in this warehouse
-            $whUsedPallets = \App\Models\StockInItem::with('product')
-                ->where('warehouse_id', $wh->id)
-                ->where('balance_quantity', '>', 0)
-                ->get()
-                ->sum(fn($i) => \App\Models\StockInItem::computeActivePallets($i));
+            $whUsedPallets = \App\Models\StockInItem::countOccupiedPallets(
+                \App\Models\StockInItem::with('product')
+                    ->where('warehouse_id', $wh->id)
+                    ->where('balance_quantity', '>', 0)
+                    ->get()
+            );
 
             // Get used pallets grouped by row
             $rowUsage = \App\Services\WarehouseRowFifo::usedPalletsPerRow($wh->id);

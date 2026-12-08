@@ -69,6 +69,88 @@ class StockInItem extends Model
         return $item->pallets_used ?? 0;
     }
 
+    /**
+     * Build the occupied-pallet map (pallet_number => pallet data) for items that
+     * belong to ONE warehouse row. Uses the exact same positioning logic as the
+     * pallet detail view (getPalletBalances + pallet_start / cumulative offset),
+     * so counts shown on warehouse/row cards always match the detail table.
+     *
+     * @param  iterable  $items  StockInItem collection for a single row
+     * @return array<int, array>
+     */
+    public static function buildOccupiedPallets($items): array
+    {
+        $items = collect($items)->sort(function ($a, $b) {
+            return [$a->pallet_start, $a->id] <=> [$b->pallet_start, $b->id];
+        })->values();
+
+        $occupied = [];
+        $cumulativeOffset = 0;
+
+        foreach ($items as $item) {
+            $product = $item->product;
+            $maxPerPallet = $product->cartons_per_pallet ?? null;
+
+            $start = $item->pallet_start !== null
+                ? $item->pallet_start
+                : $cumulativeOffset + 1;
+
+            $packSize = $item->pack_size_snapshot > 0 ? $item->pack_size_snapshot : 1;
+            $maxPerPalletInUnits = $maxPerPallet ? $maxPerPallet * $packSize : null;
+            $totalCapacityCheckInUnits = $maxPerPalletInUnits ? $item->pallets_used * $maxPerPalletInUnits : null;
+            $itemIsOverCapacity = $totalCapacityCheckInUnits && $item->balance_quantity > $totalCapacityCheckInUnits;
+
+            foreach ($item->getPalletBalances() as $idx => $qty) {
+                if ($qty <= 0) continue;
+
+                $i = $start + $idx;
+                $cartonQtyDisplay = $maxPerPallet ? $qty / $packSize : $qty;
+
+                $occupied[$i] = [
+                    'pallet_number'    => $i,
+                    'product_name'     => $product->name ?? '-',
+                    'item_code'        => $product->item_code ?? '-',
+                    'sap_batch'        => $item->sap_batch ?? '-',
+                    'vendor_batch'     => $item->vendor_batch ?? '-',
+                    'carton_qty'       => round($cartonQtyDisplay, 2),
+                    'carton_capacity'  => $maxPerPallet,
+                    'is_empty'         => false,
+                    'is_over_capacity' => (bool) $itemIsOverCapacity,
+                    'mfg_date'         => $item->mfg_date ? \Carbon\Carbon::parse($item->mfg_date)->format('d.m.Y') : '—',
+                    'expiry_date'      => $item->expiry_date ? \Carbon\Carbon::parse($item->expiry_date)->format('d.m.Y') : '—',
+                ];
+            }
+
+            $blockStart = $item->pallet_start !== null ? $item->pallet_start : $start;
+            if ($item->pallets_used > 0) {
+                $blockEnd = $blockStart + $item->pallets_used - 1;
+                if ($blockEnd > $cumulativeOffset) {
+                    $cumulativeOffset = $blockEnd;
+                }
+            }
+        }
+
+        return $occupied;
+    }
+
+    /**
+     * Count pallets that actually hold stock for a set of items (any rows).
+     * Items are grouped by row first so pallet numbers of different rows never
+     * collide — the result matches what the pallet detail table shows as
+     * "Occupied", fixing card vs. detail mismatches.
+     *
+     * @param  iterable  $items  StockInItem collection
+     */
+    public static function countOccupiedPallets($items): int
+    {
+        $total = 0;
+        foreach (collect($items)->groupBy(fn ($i) => $i->warehouse_row_id) as $rowItems) {
+            $total += count(self::buildOccupiedPallets($rowItems));
+        }
+
+        return $total;
+    }
+
     public function getPalletBalances(): array
     {
         if ((float)($this->balance_quantity ?? 0) <= 0.0001) {
