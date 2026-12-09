@@ -1944,6 +1944,9 @@ $item->hold_stock ? 'Yes' : 'No',
                 'stock_in_items.total_quantity as quantity',
                 'stock_in_items.balance_quantity',
                 'stock_in_items.quality_clearance as qc_status',
+                'stock_in_items.sound_stock',
+                'stock_in_items.block_stock',
+                'stock_in_items.hold_stock',
                 DB::raw('NULL as customer_name'),
                 DB::raw('NULL as to_warehouse_name')
             );
@@ -1967,6 +1970,29 @@ $item->hold_stock ? 'Yes' : 'No',
         if ($request->filled('date_to')) {
             $inboundQuery->whereDate('stock_in_items.created_at', '<=', $request->date_to);
         }
+
+        // QC Clearance filter (pending / approved / rejected)
+        $qcClearanceFilter = array_values(array_filter(
+            (array) $request->input('qc_clearance', []),
+            fn ($v) => in_array($v, ['pending', 'approved', 'rejected'], true)
+        ));
+        if (!empty($qcClearanceFilter)) {
+            $inboundQuery->whereIn('stock_in_items.quality_clearance', $qcClearanceFilter);
+        }
+
+        // Stock status filter (sound / block / hold)
+        $stockStatusFilter = array_values(array_filter(
+            (array) $request->input('stock_status', []),
+            fn ($v) => in_array($v, ['sound', 'block', 'hold'], true)
+        ));
+        if (!empty($stockStatusFilter)) {
+            $inboundQuery->where(function ($q) use ($stockStatusFilter) {
+                foreach ($stockStatusFilter as $status) {
+                    $q->orWhere('stock_in_items.' . $status . '_stock', 1);
+                }
+            });
+        }
+
         if ($request->boolean('near_expiry')) {
             $inboundQuery->whereNotNull('stock_in_items.expiry_date')
                          ->where('stock_in_items.expiry_date', '>=', now()->toDateString())
@@ -2244,7 +2270,9 @@ $item->hold_stock ? 'Yes' : 'No',
         }
 
         // Only get outbound if not filtering specifically for inbound/expiry types
-        if (empty($selectedTypes) || count(array_diff($selectedTypes, ['opening', 'inbound', 'expired', 'near_expiry'])) > 0) {
+        // (outbound rows have no QC clearance or stock status, so skip them when those filters are used)
+        if ((empty($selectedTypes) || count(array_diff($selectedTypes, ['opening', 'inbound', 'expired', 'near_expiry'])) > 0)
+            && empty($qcClearanceFilter) && empty($stockStatusFilter)) {
             if (!empty($regularTypes)) {
                 $outboundQuery->whereIn('stock_outs.source_type', $regularTypes);
             }
@@ -2447,6 +2475,29 @@ $item->hold_stock ? 'Yes' : 'No',
         if ($request->filled('date_to')) {
             $inboundQuery->whereDate('stock_in_items.created_at', '<=', $request->date_to);
         }
+
+        // QC Clearance filter (pending / approved / rejected)
+        $qcClearanceFilter = array_values(array_filter(
+            (array) $request->input('qc_clearance', []),
+            fn ($v) => in_array($v, ['pending', 'approved', 'rejected'], true)
+        ));
+        if (!empty($qcClearanceFilter)) {
+            $inboundQuery->whereIn('stock_in_items.quality_clearance', $qcClearanceFilter);
+        }
+
+        // Stock status filter (sound / block / hold)
+        $stockStatusFilter = array_values(array_filter(
+            (array) $request->input('stock_status', []),
+            fn ($v) => in_array($v, ['sound', 'block', 'hold'], true)
+        ));
+        if (!empty($stockStatusFilter)) {
+            $inboundQuery->where(function ($q) use ($stockStatusFilter) {
+                foreach ($stockStatusFilter as $status) {
+                    $q->orWhere('stock_in_items.' . $status . '_stock', 1);
+                }
+            });
+        }
+
         [$selectedTypes, $regularTypes, $hasExpiredType, $hasNearExpiryType] = $this->applyLedgerInboundSourceTypes($inboundQuery, $request);
 
         if ($request->filled('inbound_invoice') || $request->filled('record_id') || $request->filled('dispatch_no')) {
@@ -2728,7 +2779,9 @@ $item->hold_stock ? 'Yes' : 'No',
         }
 
         // Only get outbound if not filtering specifically for inbound/expiry types
-        if (empty($selectedTypes) || count(array_diff($selectedTypes, ['opening', 'inbound', 'expired', 'near_expiry'])) > 0) {
+        // (outbound rows have no QC clearance or stock status, so skip them when those filters are used)
+        if ((empty($selectedTypes) || count(array_diff($selectedTypes, ['opening', 'inbound', 'expired', 'near_expiry'])) > 0)
+            && empty($qcClearanceFilter) && empty($stockStatusFilter)) {
             if (!empty($regularTypes)) {
                 $outboundQuery->whereIn('stock_outs.source_type', $regularTypes);
             }

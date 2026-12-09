@@ -761,6 +761,41 @@ document.addEventListener('input', function (e) {
     }
 });
 
+/* ===== Pack size validation against the product master ===== */
+function checkPackSize(input) {
+    const row = input.closest('tr');
+    if (!row) return;
+
+    const pId = row.querySelector('.product-id')?.value;
+    const product = pId ? products.find(p => String(p.id) === String(pId)) : null;
+
+    input.classList.remove('is-invalid');
+    input.removeAttribute('title');
+
+    if (!product) return;
+
+    const defined = Number(product.pack_size);
+    const entered = Number(input.value);
+
+    if (input.value === '' || isNaN(entered) || !(defined > 0)) return;
+
+    if (Math.abs(entered - defined) > 0.0005) {
+        input.classList.add('is-invalid');
+        input.title = 'Pack size mismatch: ' + product.item_code + ' is defined with pack size ' + defined + '. Enter ' + defined + '.';
+        Swal.fire({
+            icon: 'warning',
+            title: 'Pack Size mismatch',
+            html: '<b>' + product.item_code + '</b> is defined with pack size <b>' + defined + '</b>.<br>You entered <b>' + entered + '</b>.<br>Select the correct item code, or enter ' + defined + '.'
+        });
+    }
+}
+
+document.addEventListener('change', function (e) {
+    if (e.target.classList.contains('pack-size')) {
+        checkPackSize(e.target);
+    }
+});
+
 document.addEventListener('focusin', function (e) {
     if (e.target.classList.contains('product-input')) {
         renderAutocomplete(e.target);

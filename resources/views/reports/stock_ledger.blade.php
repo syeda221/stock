@@ -208,6 +208,64 @@
                     </select>
                 </div>
 
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold small text-secondary">QC Clearance</label>
+                    <div class="dropdown custom-multiselect">
+                        <button class="btn btn-outline-secondary btn-sm w-100 text-start bg-white d-flex justify-content-between align-items-center border" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside">
+                            <span class="multiselect-label text-truncate" data-default="All QC">All QC</span>
+                            <i class="bi bi-chevron-down ms-1" style="font-size: 10px;"></i>
+                        </button>
+                        <div class="dropdown-menu w-100 p-2 shadow" style="max-height: 250px; overflow-y: auto;">
+                            <div class="multiselect-options">
+                                @php
+                                    $qcList = [
+                                        'pending' => 'Pending',
+                                        'approved' => 'Approved',
+                                        'rejected' => 'Rejected'
+                                    ];
+                                @endphp
+                                @foreach($qcList as $qVal => $qLabel)
+                                    <div class="form-check">
+                                        <input class="form-check-input multiselect-checkbox" type="checkbox" name="qc_clearance[]" value="{{ $qVal }}" id="qc_{{ $qVal }}" {{ is_array(request('qc_clearance')) && in_array($qVal, request('qc_clearance')) ? 'checked' : '' }}>
+                                        <label class="form-check-label small" for="qc_{{ $qVal }}">
+                                            {{ $qLabel }}
+                                        </label>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold small text-secondary">Stock Status</label>
+                    <div class="dropdown custom-multiselect">
+                        <button class="btn btn-outline-secondary btn-sm w-100 text-start bg-white d-flex justify-content-between align-items-center border" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside">
+                            <span class="multiselect-label text-truncate" data-default="All Status">All Status</span>
+                            <i class="bi bi-chevron-down ms-1" style="font-size: 10px;"></i>
+                        </button>
+                        <div class="dropdown-menu w-100 p-2 shadow" style="max-height: 250px; overflow-y: auto;">
+                            <div class="multiselect-options">
+                                @php
+                                    $stockStatusList = [
+                                        'sound' => 'Sound (S)',
+                                        'block' => 'Block (B)',
+                                        'hold' => 'Hold (H)'
+                                    ];
+                                @endphp
+                                @foreach($stockStatusList as $sVal => $sLabel)
+                                    <div class="form-check">
+                                        <input class="form-check-input multiselect-checkbox" type="checkbox" name="stock_status[]" value="{{ $sVal }}" id="stock_{{ $sVal }}" {{ is_array(request('stock_status')) && in_array($sVal, request('stock_status')) ? 'checked' : '' }}>
+                                        <label class="form-check-label small" for="stock_{{ $sVal }}">
+                                            {{ $sLabel }}
+                                        </label>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="col-md-3">
                     <label class="form-label fw-semibold small text-secondary">Date Range</label>
                     <div class="input-group input-group-sm">
@@ -345,6 +403,7 @@
                         <th class="text-center" style="width:50px;">Days</th>
                         <th class="text-center" style="width:50px;">Pallets</th>
                         <th style="width:60px;" class="text-center">QC</th>
+                        <th style="width:55px;" class="text-center">Stock</th>
                         <th style="width:90px;">Warehouse</th>
                         <th style="width:70px;">Row</th>
                         <th style="width:80px;">Record ID</th>
@@ -471,6 +530,15 @@
                                     <span class="text-muted">-</span>
                                 @endif
                             </td>
+                            <td class="text-center">
+                                @if($isIn && ($entry->sound_stock || $entry->block_stock || $entry->hold_stock))
+                                    @if($entry->block_stock)<span class="badge bg-danger" title="Block Stock">B</span>@endif
+                                    @if($entry->hold_stock)<span class="badge bg-warning text-dark" title="Hold Stock">H</span>@endif
+                                    @if($entry->sound_stock)<span class="badge bg-success" title="Sound Stock">S</span>@endif
+                                @else
+                                    <span class="text-muted">-</span>
+                                @endif
+                            </td>
                             <td>
                                 <small>{{ $entry->warehouse_name ?? '-' }}</small>
                                 @if($entry->to_warehouse_name)
@@ -541,7 +609,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="29" class="text-center py-5">
+                            <td colspan="30" class="text-center py-5">
                                 <div class="text-muted">
                                     <i class="bi bi-journal-x fs-1 d-block mb-2"></i>
                                     No ledger entries found matching your criteria
@@ -579,6 +647,14 @@
                 <span class="badge bg-info">Transfer</span>
                 <span class="badge bg-warning text-dark">Sale</span>
                 <span class="badge bg-danger">Outbound</span>
+                <span class="ms-2">QC:</span>
+                <span class="badge bg-success">A</span><small class="text-muted">Approved</small>
+                <span class="badge bg-warning text-dark">P</span><small class="text-muted">Pending</small>
+                <span class="badge bg-danger">R</span><small class="text-muted">Rejected</small>
+                <span class="ms-2">Stock:</span>
+                <span class="badge bg-success">S</span><small class="text-muted">Sound</small>
+                <span class="badge bg-danger">B</span><small class="text-muted">Block</small>
+                <span class="badge bg-warning text-dark">H</span><small class="text-muted">Hold</small>
                 <span class="ms-auto">
                     <small class="text-muted">
                         <i class="bi bi-plus-lg text-success"></i> IN = Stock received &nbsp;|&nbsp;

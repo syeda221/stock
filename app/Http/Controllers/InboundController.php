@@ -455,6 +455,18 @@ class InboundController extends Controller
             'items.*.pallet_start' => 'nullable|integer|min:1',
         ]);
 
+        // Pack size must match the pack size defined on the selected product
+        $packSizeErrors = $this->packSizeErrors($request->items ?? []);
+        if (!empty($packSizeErrors)) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'message' => reset($packSizeErrors),
+                    'errors' => $packSizeErrors,
+                ], 422);
+            }
+            return back()->withInput()->withErrors($packSizeErrors);
+        }
+
         if ($request->manual_selection == '1') {
             $freeCapacity = \App\Services\WarehouseRowFifo::getFreeRowCapacity($request->warehouse_id);
             if ($freeCapacity <= 0) {
@@ -676,6 +688,40 @@ class InboundController extends Controller
     }
 
     /**
+     * Check the entered pack size against the pack size defined on the product.
+     * Returns validation messages keyed by field name.
+     */
+    private function packSizeErrors(array $items): array
+    {
+        $errors = [];
+
+        foreach ($items as $index => $item) {
+            if (empty($item['product_id'])) {
+                continue;
+            }
+            if (!isset($item['pack_size']) || $item['pack_size'] === '' || !is_numeric($item['pack_size'])) {
+                continue;
+            }
+
+            $product = Product::find($item['product_id']);
+            if (!$product) {
+                continue;
+            }
+
+            $defined = (float) $product->pack_size;
+            $entered = (float) $item['pack_size'];
+
+            if ($defined > 0 && abs($entered - $defined) > 0.0005) {
+                $definedText = rtrim(rtrim(number_format($defined, 3, '.', ''), '0'), '.');
+                $enteredText = rtrim(rtrim(number_format($entered, 3, '.', ''), '0'), '.');
+                $errors["items.{$index}.pack_size"] = "Pack size mismatch for {$product->item_code} - {$product->name}: this item is defined with pack size {$definedText}, but {$enteredText} was entered. Select the correct item code, or enter {$definedText} as the pack size.";
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
      * Print inbound receipt
      */
     public function print(StockIn $stockIn)
@@ -840,6 +886,18 @@ class InboundController extends Controller
             'items.*.units_received' => 'nullable|numeric|min:0',
             'items.*.qc_remarks' => 'nullable|string',
         ]);
+
+        // Pack size must match the pack size defined on the selected product
+        $packSizeErrors = $this->packSizeErrors($request->items ?? []);
+        if (!empty($packSizeErrors)) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json([
+                    'message' => reset($packSizeErrors),
+                    'errors' => $packSizeErrors,
+                ], 422);
+            }
+            return back()->withInput()->withErrors($packSizeErrors);
+        }
 
         try {
             DB::transaction(function () use ($request, $stockIn) {
