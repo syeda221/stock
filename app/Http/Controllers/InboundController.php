@@ -1130,6 +1130,10 @@ class InboundController extends Controller
         if ($request->filled('vendor_id')) {
             $query->whereHas('stockIn', fn($q) => $q->where('vendor_id', $request->vendor_id));
         }
+        if ($request->filled('inbound_invoices')) {
+            $invoices = (array) $request->inbound_invoices;
+            $query->whereHas('stockIn', fn($q) => $q->whereIn('dispatched_invoice_no', $invoices));
+        }
         if ($request->filled('product_id')) {
             $query->where('product_id', $request->product_id);
         }

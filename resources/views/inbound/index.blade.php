@@ -1,6 +1,7 @@
 @extends('layouts.app')
 
 @push('styles')
+<link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 .ibd-wrap * { font-family: 'Inter', sans-serif; }
@@ -45,6 +46,10 @@
     #ibdBatchesModal { left: 280px !important; width: calc(100% - 280px) !important; }
 }
 .state-box { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:60px 20px; gap:12px; color:#94a3b8; }
+
+/* select2 multiple filter */
+.select2-container--default .select2-selection--multiple { min-height: 31px; border: 1px solid #dee2e6; border-radius: 6px; padding: 2px 4px; }
+.select2-container--default .select2-selection--multiple .select2-selection__choice { font-size: 11px; padding: 1px 6px; margin: 2px 3px 2px 0; }
 </style>
 @endpush
 
@@ -104,9 +109,17 @@
   <div class="p-3 bg-light border-bottom">
     <form id="inboundFilterForm">
       <div class="row g-2">
-        <div class="col-md-3">
+        <div class="col-md-2">
           <label class="form-label fw-semibold small">Search</label>
           <input type="text" name="search" id="filter_search" class="form-control form-control-sm filter-field" placeholder="Invoice, vehicle, driver, vendor...">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label fw-semibold small">Inbound No</label>
+          <select name="inbound_invoices[]" id="filter_inbound_no" class="form-select form-select-sm filter-field" multiple data-placeholder="All Inbound Nos">
+            @foreach($inboundInvoices as $no)
+              <option value="{{ $no }}">{{ $no }}</option>
+            @endforeach
+          </select>
         </div>
         <div class="col-md-2">
           <label class="form-label fw-semibold small">Warehouse</label>
@@ -134,12 +147,9 @@
           <label class="form-label fw-semibold small">Date To</label>
           <input type="date" name="date_to" id="filter_date_to" class="form-control form-control-sm filter-field">
         </div>
-        <div class="col-md-1">
-          <label class="form-label fw-semibold small">&nbsp;</label>
-          <div class="d-flex gap-1">
-            <button type="button" id="applyFilters" class="btn btn-sm btn-primary"><i class="bi bi-search"></i></button>
-            <button type="button" id="resetFilters"  class="btn btn-sm btn-outline-secondary"><i class="bi bi-x"></i></button>
-          </div>
+        <div class="col-12 mt-2 d-flex gap-2">
+          <button type="button" id="applyFilters" class="btn btn-sm btn-primary"><i class="bi bi-search"></i> Apply Filters</button>
+          <button type="button" id="resetFilters"  class="btn btn-sm btn-outline-secondary"><i class="bi bi-x"></i> Reset</button>
         </div>
       </div>
     </form>
@@ -381,6 +391,7 @@
 @endsection
 
 @push('scripts')
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 <script>
 /* ── Click delegation ── */
 document.addEventListener('click', function(e) {
@@ -480,6 +491,10 @@ function exportInbound() {
         date_from: $('#filter_date_from').val() || '',
         date_to: $('#filter_date_to').val() || ''
     });
+    const inboundNos = $('#filter_inbound_no').val();
+    if (inboundNos && inboundNos.length > 0) {
+        inboundNos.forEach(no => params.append('inbound_invoices[]', no));
+    }
     window.location.href = '{{ route("inbound.export") }}?' + params.toString();
 }
 
@@ -589,8 +604,19 @@ document.getElementById('saveSplitBtn').addEventListener('click', function() {
 
 /* ── Filter functionality ── */
 $(document).ready(function() {
+    $('#filter_inbound_no').select2({
+        placeholder: "All Inbound Nos",
+        allowClear: true,
+        width: '100%'
+    });
+
     $('#applyFilters').on('click', function() { applyFilters(); });
-    $('#resetFilters').on('click', function() { $('#inboundFilterForm')[0].reset(); applyFilters(); });
+    $('#resetFilters').on('click', function() {
+        $('#inboundFilterForm')[0].reset();
+        $('#filter_inbound_no').val(null).trigger('change.select2');
+        applyFilters();
+    });
+    $('#filter_inbound_no').on('change', function() { applyFilters(); });
     $('.filter-field').on('change keyup', function() {
         clearTimeout(window.filterTimeout);
         window.filterTimeout = setTimeout(applyFilters, 500);
@@ -605,6 +631,7 @@ $(document).ready(function() {
                 search:       $('#filter_search').val(),
                 warehouse_id: $('#filter_warehouse').val(),
                 vendor_id:    $('#filter_vendor').val(),
+                'inbound_invoices[]': $('#filter_inbound_no').val() || [],
                 date_from:    $('#filter_date_from').val(),
                 date_to:      $('#filter_date_to').val(),
             },

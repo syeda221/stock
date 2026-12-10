@@ -89,7 +89,14 @@ class DashboardController extends Controller
             ->where('expiry_date', '<', Carbon::today())
             ->count();
 
-        $qcPending = StockInItem::where('quality_clearance', 'pending')->count();
+        // Same rule as the QC Management page: only stock on hand that stays
+        // pending. The QC page rejects expired stock, so those are left out.
+        $qcPending = StockInItem::where('balance_quantity', '>', 0)
+            ->where('quality_clearance', 'pending')
+            ->where(function($q) {
+                $q->whereNull('expiry_date')
+                  ->orWhere('expiry_date', '>=', Carbon::today());
+            })->count();
 
         $lowStockCount = StockInItem::where('balance_quantity', '>', 0)
             ->where('balance_quantity', '<=', 10)
@@ -231,7 +238,12 @@ class DashboardController extends Controller
         $expired = StockInItem::where('balance_quantity', '>', 0)
             ->where('expiry_date', '<', Carbon::today())->count();
 
-        $qcPending = StockInItem::where('quality_clearance', 'pending')->count();
+        $qcPending = StockInItem::where('balance_quantity', '>', 0)
+            ->where('quality_clearance', 'pending')
+            ->where(function($q) {
+                $q->whereNull('expiry_date')
+                  ->orWhere('expiry_date', '>=', Carbon::today());
+            })->count();
 
         return response()->json([
             'low_stock' => $lowStock,
