@@ -147,15 +147,22 @@
 
     {{-- Expiry Management --}}
     @php
+        // Same window as the Expiry Management page (expired + next 3 months)
         $expiryCount = \App\Models\StockInItem::where('balance_quantity', '>', 0)
             ->where(function($q) {
                 $q->where('expiry_date', '<', \Carbon\Carbon::today())
                   ->orWhere(function($q2) {
                       $q2->where('expiry_date', '>=', \Carbon\Carbon::today())
-                         ->where('expiry_date', '<=', \Carbon\Carbon::today()->addDays(30));
+                         ->where('expiry_date', '<=', \Carbon\Carbon::today()->addMonths(3));
                   });
             })->count();
-        $qcPendingCount = \App\Models\StockInItem::where('balance_quantity', '>', 0)->where('quality_clearance', 'pending')->count();
+        // QC page rejects expired stock on load, so count only stock that stays pending
+        $qcPendingCount = \App\Models\StockInItem::where('balance_quantity', '>', 0)
+            ->where('quality_clearance', 'pending')
+            ->where(function($q) {
+                $q->whereNull('expiry_date')
+                  ->orWhere('expiry_date', '>=', \Carbon\Carbon::today());
+            })->count();
     @endphp
     <li class="nav-item mt-1">
         <a href="{{ route('expiry.index') }}"

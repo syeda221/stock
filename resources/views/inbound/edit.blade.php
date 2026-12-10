@@ -377,6 +377,55 @@ ${isTransferred ? '<button type="button" class="btn btn-sm btn-secondary" disabl
                 renderProductItems(productDropdown, e.target.value);
             });
 
+            /* SYNC PRODUCT ID AND PACK SIZE WHEN AN ITEM CODE IS TYPED */
+            function findProductByText(text) {
+                const raw = (text || '').trim();
+                if (!raw) return null;
+                const code = (raw.includes(' - ') ? raw.split(' - ')[0] : raw).trim().toLowerCase();
+                if (!code) return null;
+
+                const exact = products.find(p => String(p.item_code || '').trim().toLowerCase() === code);
+                if (exact) return exact;
+
+                // The typed value may also contain the product name, so match the longest item code prefix
+                let best = null;
+                products.forEach(function (p) {
+                    const c = String(p.item_code || '').trim().toLowerCase();
+                    if (!c || raw.toLowerCase().indexOf(c) !== 0) return;
+                    const next = raw.charAt(c.length);
+                    if (next !== '' && next !== ' ') return;
+                    if (!best || c.length > String(best.item_code).trim().length) best = p;
+                });
+
+                return best;
+            }
+
+            function syncProductFromText(input) {
+                const row = input.closest('tr');
+                if (!row || input.readOnly) return;
+                const product = findProductByText(input.value);
+                if (!product) return;
+
+                const idField = row.querySelector('.product-id');
+                if (String(idField.value) === String(product.id)) return;
+
+                idField.value = product.id;
+                row.querySelector('.pack-size').value = product.pack_size;
+                row.querySelector('.pallets-per-packing').value = product.cartons_per_pallet || '';
+                input.value = product.item_code + ' - ' + product.name;
+
+                const units = +row.querySelector('.units')?.value || 0;
+                const pack = +row.querySelector('.pack-size')?.value || 0;
+                const totalQty = units * pack;
+                row.querySelector('.total-qty').value = Number.isInteger(totalQty) ? totalQty : parseFloat(totalQty.toFixed(3));
+            }
+
+            document.addEventListener('change', e => {
+                if (e.target.classList.contains('product-input')) {
+                    syncProductFromText(e.target);
+                }
+            });
+
             /* SELECT PRODUCT */
             document.addEventListener('mousedown', e => {
                 if (e.target.classList.contains('product-search-item')) {
@@ -513,6 +562,25 @@ ${isTransferred ? '<button type="button" class="btn btn-sm btn-secondary" disabl
             /* AJAX FORM SUBMISSION */
             document.getElementById('inboundEditForm').addEventListener('submit', function(e) {
                 e.preventDefault();
+
+                // A typed item code must point to a real product before we send the form
+                let productError = '';
+                this.querySelectorAll('.product-input').forEach(function (inp) {
+                    syncProductFromText(inp);
+                    if (inp.readOnly || !inp.value.trim()) return;
+                    const idField = inp.closest('tr').querySelector('.product-id');
+                    if (findProductByText(inp.value)) return;
+
+                    const current = products.find(p => String(p.id) === String(idField.value));
+                    const typedCode = (inp.value.includes(' - ') ? inp.value.split(' - ')[0] : inp.value).trim();
+                    if (!current || typedCode.toLowerCase() !== String(current.item_code || '').trim().toLowerCase()) {
+                        productError = 'Item code not found in the product list: ' + typedCode;
+                    }
+                });
+                if (productError) {
+                    Swal.fire({ icon: 'error', title: 'Invalid Item Code', text: productError });
+                    return;
+                }
 
                 let submitBtn = this.querySelector('button[type="submit"]') || this.querySelector('button.btn-primary');
                 if (submitBtn) {

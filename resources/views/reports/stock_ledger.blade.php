@@ -280,7 +280,7 @@
                     <div class="form-check form-switch mb-1">
                         <input type="hidden" name="has_stock" value="0">
                         <input type="checkbox" name="has_stock" value="1" class="form-check-input" id="hasStock" {{ request()->boolean('has_stock') ? 'checked' : '' }}>
-                        <label class="form-check-label small fw-semibold text-dark" for="hasStock">Has Stock</label>
+                        <label class="form-check-label small fw-semibold text-dark" for="hasStock">Total Qty</label>
                     </div>
 
                     <div class="form-check form-switch mb-1">
