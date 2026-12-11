@@ -30,10 +30,14 @@ class DashboardController extends Controller
             'users' => User::count(),
         ];
 
-        // Inbound tracking
-        $inboundCount = StockIn::count();
-        $inboundItems = StockInItem::count();
-        $inboundTotal = StockInItem::sum('total_quantity') ?? 0;
+        // Inbound tracking (only source_type = 'inbound', to match the Inbound page)
+        $inboundCount = StockIn::where('source_type', 'inbound')->count();
+        $inboundItems = StockInItem::whereHas('stockIn', function ($q) {
+            $q->where('source_type', 'inbound');
+        })->count();
+        $inboundTotal = StockInItem::whereHas('stockIn', function ($q) {
+            $q->where('source_type', 'inbound');
+        })->sum('units_received') ?? 0;
         
         // Outbound tracking
         $outboundCount = StockOut::count();

@@ -345,8 +345,8 @@
                             </div>
                         </li>
                         <li><hr class="dropdown-divider my-0"></li>
-                        <li><a class="dropdown-item py-2" href="#"><i class="bi bi-person me-2"></i>Profile</a></li>
-                        <li><a class="dropdown-item py-2" href="#"><i class="bi bi-gear me-2"></i>Settings</a></li>
+                        <li><a class="dropdown-item py-2" href="{{ route('profile.edit') }}"><i class="bi bi-person me-2"></i>Profile</a></li>
+                        <li><a class="dropdown-item py-2" href="{{ route('settings.index') }}"><i class="bi bi-gear me-2"></i>Settings</a></li>
                         <li><hr class="dropdown-divider my-0"></li>
                         <li>
                             <form action="{{ route('logout') }}" method="POST" class="m-0 p-0">

@@ -1865,6 +1865,37 @@ $item->hold_stock ? 'Yes' : 'No',
         return [$selectedTypes, $regularTypes, $hasExpiredType, $hasNearExpiryType];
     }
 
+    /**
+     * Apply a text search to a stock ledger query.
+     *
+     * When the search term is an exact item code it is matched exactly, so
+     * sibling variants (e.g. "67012580.D") are not returned while searching
+     * the base code "67012580". If no exact code exists the term falls back
+     * to a partial (LIKE) match so partial searches keep working.
+     */
+    private function applyLedgerSearch($query, string $search, string $itemBatchTable, string $invoiceColumn): void
+    {
+        $search = trim($search);
+        if ($search === '') {
+            return;
+        }
+
+        $exactItemCode = DB::table('products')->where('item_code', $search)->exists();
+
+        $query->where(function ($q) use ($search, $exactItemCode, $itemBatchTable, $invoiceColumn) {
+            if ($exactItemCode) {
+                $q->where('products.item_code', $search);
+            } else {
+                $q->where('products.item_code', 'like', '%' . $search . '%');
+            }
+
+            $q->orWhere('products.name', 'like', '%' . $search . '%')
+              ->orWhere($itemBatchTable . '.sap_batch', 'like', '%' . $search . '%')
+              ->orWhere($itemBatchTable . '.vendor_batch', 'like', '%' . $search . '%')
+              ->orWhere($invoiceColumn, 'like', '%' . $search . '%');
+        });
+    }
+
     public function stockLedger(Request $request)
     {
         $warehouses = \App\Models\Warehouse::orderBy('name')->get();
@@ -2017,14 +2048,7 @@ $item->hold_stock ? 'Yes' : 'No',
             }
         }
         if ($request->filled('search')) {
-            $search = $request->search;
-            $inboundQuery->where(function($q) use ($search) {
-                $q->where('products.item_code', 'like', '%'.$search.'%')
-                  ->orWhere('products.name', 'like', '%'.$search.'%')
-                  ->orWhere('stock_in_items.sap_batch', 'like', '%'.$search.'%')
-                  ->orWhere('stock_in_items.vendor_batch', 'like', '%'.$search.'%')
-                  ->orWhere('stock_ins.inbound_invoice_no', 'like', '%'.$search.'%');
-            });
+            $this->applyLedgerSearch($inboundQuery, $request->search, 'stock_in_items', 'stock_ins.inbound_invoice_no');
         }
 
         $inboundData = $inboundQuery->orderBy('stock_in_items.warehouse_row_id')->orderBy('stock_in_items.id')->get();
@@ -2259,14 +2283,7 @@ $item->hold_stock ? 'Yes' : 'No',
             }
         }
         if ($request->filled('search')) {
-            $search = $request->search;
-            $outboundQuery->where(function($q) use ($search) {
-                $q->where('products.item_code', 'like', '%'.$search.'%')
-                  ->orWhere('products.name', 'like', '%'.$search.'%')
-                  ->orWhere('stock_out_items.sap_batch', 'like', '%'.$search.'%')
-                  ->orWhere('stock_out_items.vendor_batch', 'like', '%'.$search.'%')
-                  ->orWhere('stock_outs.dispatched_invoice_no', 'like', '%'.$search.'%');
-            });
+            $this->applyLedgerSearch($outboundQuery, $request->search, 'stock_out_items', 'stock_outs.dispatched_invoice_no');
         }
 
         // Only get outbound if not filtering specifically for inbound/expiry types
@@ -2516,14 +2533,7 @@ $item->hold_stock ? 'Yes' : 'No',
             }
         }
         if ($request->filled('search')) {
-            $search = $request->search;
-            $inboundQuery->where(function($q) use ($search) {
-                $q->where('products.item_code', 'like', '%'.$search.'%')
-                  ->orWhere('products.name', 'like', '%'.$search.'%')
-                  ->orWhere('stock_in_items.sap_batch', 'like', '%'.$search.'%')
-                  ->orWhere('stock_in_items.vendor_batch', 'like', '%'.$search.'%')
-                  ->orWhere('stock_ins.inbound_invoice_no', 'like', '%'.$search.'%');
-            });
+            $this->applyLedgerSearch($inboundQuery, $request->search, 'stock_in_items', 'stock_ins.inbound_invoice_no');
         }
 
         $inboundData = $inboundQuery->orderBy('stock_in_items.warehouse_row_id')->orderBy('stock_in_items.id')->get();
@@ -2768,14 +2778,7 @@ $item->hold_stock ? 'Yes' : 'No',
             }
         }
         if ($request->filled('search')) {
-            $search = $request->search;
-            $outboundQuery->where(function($q) use ($search) {
-                $q->where('products.item_code', 'like', '%'.$search.'%')
-                  ->orWhere('products.name', 'like', '%'.$search.'%')
-                  ->orWhere('stock_out_items.sap_batch', 'like', '%'.$search.'%')
-                  ->orWhere('stock_out_items.vendor_batch', 'like', '%'.$search.'%')
-                  ->orWhere('stock_outs.dispatched_invoice_no', 'like', '%'.$search.'%');
-            });
+            $this->applyLedgerSearch($outboundQuery, $request->search, 'stock_out_items', 'stock_outs.dispatched_invoice_no');
         }
 
         // Only get outbound if not filtering specifically for inbound/expiry types
