@@ -37,8 +37,8 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/notifications', [DashboardController::class, 'notifications'])->name('notifications');
-    Route::get('/expiry', [ExpiryController::class, 'index'])->name('expiry.index');
-    Route::post('/expiry/{item}/toggle-sale', [ExpiryController::class, 'toggleSale'])->name('expiry.toggle-sale');
+    Route::get('/expiry', [ExpiryController::class, 'index'])->name('expiry.index')->middleware('permission:expiry-list');
+    Route::post('/expiry/{item}/toggle-sale', [ExpiryController::class, 'toggleSale'])->name('expiry.toggle-sale')->middleware('permission:expiry-toggle');
 
     // UOM Routes
     Route::get('/uoms', [UomController::class, 'index'])->name('uom.index');
@@ -182,18 +182,18 @@ Route::middleware('auth')->group(function () {
     Route::post('/inbound/import', [InboundController::class, 'importStore'])->name('inbound.import.store');
 
     // QC Management Routes
-    Route::get('/qc-management', [QcStatusController::class, 'index'])->name('qc.index');
-    Route::post('/qc-status/{item}/update', [QcStatusController::class, 'update'])->name('qc.status.update');
-    Route::post('/qc-status/bulk-update', [QcStatusController::class, 'bulkUpdate'])->name('qc.bulk.update');
-    Route::post('/qc-management/auto-reject-expired', [QcStatusController::class, 'autoRejectExpired'])->name('qc.auto.reject');
+    Route::get('/qc-management', [QcStatusController::class, 'index'])->name('qc.index')->middleware('permission:qc-list');
+    Route::post('/qc-status/{item}/update', [QcStatusController::class, 'update'])->name('qc.status.update')->middleware('permission:qc-manage');
+    Route::post('/qc-status/bulk-update', [QcStatusController::class, 'bulkUpdate'])->name('qc.bulk.update')->middleware('permission:qc-manage');
+    Route::post('/qc-management/auto-reject-expired', [QcStatusController::class, 'autoRejectExpired'])->name('qc.auto.reject')->middleware('permission:qc-manage');
 
     // Stock Relocation & Pallet Transfers
-    Route::get('/stock-transfers', [\App\Http\Controllers\StockTransferController::class, 'index'])->name('stock-transfers.index');
-    Route::get('/stock-transfers/log', [\App\Http\Controllers\StockTransferController::class, 'log'])->name('stock-transfers.log');
-    Route::post('/stock-transfers', [\App\Http\Controllers\StockTransferController::class, 'store'])->name('stock-transfers.store');
-    Route::get('/stock-transfers/product-locations/{product}', [\App\Http\Controllers\StockTransferController::class, 'getProductLocations'])->name('stock-transfers.product-locations');
-    Route::get('/stock-transfers/available-spaces', [\App\Http\Controllers\StockTransferController::class, 'getAvailableSpaces'])->name('stock-transfers.available-spaces');
-    Route::post('/stock-transfers/store-multi', [\App\Http\Controllers\StockTransferController::class, 'storeMulti'])->name('stock-transfers.store-multi');
+    Route::get('/stock-transfers', [\App\Http\Controllers\StockTransferController::class, 'index'])->name('stock-transfers.index')->middleware('permission:stock-transfer-list|stock-transfer-create');
+    Route::get('/stock-transfers/log', [\App\Http\Controllers\StockTransferController::class, 'log'])->name('stock-transfers.log')->middleware('permission:stock-transfer-list|stock-transfer-create');
+    Route::post('/stock-transfers', [\App\Http\Controllers\StockTransferController::class, 'store'])->name('stock-transfers.store')->middleware('permission:stock-transfer-create');
+    Route::get('/stock-transfers/product-locations/{product}', [\App\Http\Controllers\StockTransferController::class, 'getProductLocations'])->name('stock-transfers.product-locations')->middleware('permission:stock-transfer-list|stock-transfer-create');
+    Route::get('/stock-transfers/available-spaces', [\App\Http\Controllers\StockTransferController::class, 'getAvailableSpaces'])->name('stock-transfers.available-spaces')->middleware('permission:stock-transfer-list|stock-transfer-create');
+    Route::post('/stock-transfers/store-multi', [\App\Http\Controllers\StockTransferController::class, 'storeMulti'])->name('stock-transfers.store-multi')->middleware('permission:stock-transfer-create');
 
 
     // Outbound Routes
@@ -267,14 +267,31 @@ Route::delete('/outbound/{stockOut}', [OutboundController::class, 'destroy'])->n
     });
 
     // Roles & Permissions
-    Route::resource('roles', \App\Http\Controllers\RoleController::class);
-    Route::resource('users', \App\Http\Controllers\UserController::class);
-    Route::post('users/{user}/toggle-status', [\App\Http\Controllers\UserController::class, 'toggleStatus'])->name('users.toggle-status');
+    Route::get('roles', [\App\Http\Controllers\RoleController::class, 'index'])->name('roles.index')->middleware('permission:role-list');
+    Route::get('roles/create', [\App\Http\Controllers\RoleController::class, 'create'])->name('roles.create')->middleware('permission:role-create');
+    Route::post('roles', [\App\Http\Controllers\RoleController::class, 'store'])->name('roles.store')->middleware('permission:role-create');
+    Route::get('roles/{role}', [\App\Http\Controllers\RoleController::class, 'show'])->name('roles.show')->middleware('permission:role-list');
+    Route::get('roles/{role}/edit', [\App\Http\Controllers\RoleController::class, 'edit'])->name('roles.edit')->middleware('permission:role-edit');
+    Route::put('roles/{role}', [\App\Http\Controllers\RoleController::class, 'update'])->name('roles.update')->middleware('permission:role-edit');
+    Route::delete('roles/{role}', [\App\Http\Controllers\RoleController::class, 'destroy'])->name('roles.destroy')->middleware('permission:role-delete');
+
+    // Users & Access
+    Route::get('users', [\App\Http\Controllers\UserController::class, 'index'])->name('users.index')->middleware('permission:user-list');
+    Route::get('users/create', [\App\Http\Controllers\UserController::class, 'create'])->name('users.create')->middleware('permission:user-create');
+    Route::post('users', [\App\Http\Controllers\UserController::class, 'store'])->name('users.store')->middleware('permission:user-create');
+    Route::get('users/{user}', [\App\Http\Controllers\UserController::class, 'show'])->name('users.show')->middleware('permission:user-list');
+    Route::get('users/{user}/edit', [\App\Http\Controllers\UserController::class, 'edit'])->name('users.edit')->middleware('permission:user-edit');
+    Route::put('users/{user}', [\App\Http\Controllers\UserController::class, 'update'])->name('users.update')->middleware('permission:user-edit');
+    Route::delete('users/{user}', [\App\Http\Controllers\UserController::class, 'destroy'])->name('users.destroy')->middleware('permission:user-delete');
+    Route::post('users/{user}/toggle-status', [\App\Http\Controllers\UserController::class, 'toggleStatus'])->name('users.toggle-status')->middleware('permission:user-edit');
 
     // Shifts Management
-    Route::resource('shifts', \App\Http\Controllers\ShiftController::class)->except(['create', 'edit', 'show']);
+    Route::get('shifts', [\App\Http\Controllers\ShiftController::class, 'index'])->name('shifts.index')->middleware('permission:shift-list');
+    Route::post('shifts', [\App\Http\Controllers\ShiftController::class, 'store'])->name('shifts.store')->middleware('permission:shift-create');
+    Route::put('shifts/{shift}', [\App\Http\Controllers\ShiftController::class, 'update'])->name('shifts.update')->middleware('permission:shift-edit');
+    Route::delete('shifts/{shift}', [\App\Http\Controllers\ShiftController::class, 'destroy'])->name('shifts.destroy')->middleware('permission:shift-delete');
 
     // Login Audit Logs
-    Route::get('login-logs', [\App\Http\Controllers\LoginLogController::class, 'index'])->name('login-logs.index');
+    Route::get('login-logs', [\App\Http\Controllers\LoginLogController::class, 'index'])->name('login-logs.index')->middleware('permission:login-log-list');
 
 });

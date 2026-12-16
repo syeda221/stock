@@ -87,7 +87,7 @@
     @endcanany
 
     {{-- Inventory --}}
-    @canany(['warehouse-list', 'opening-stock-list', 'inbound-list', 'outbound-list'])
+    @canany(['warehouse-list', 'opening-stock-list', 'inbound-list', 'outbound-list', 'stock-transfer-list', 'stock-transfer-create'])
     <li class="sidebar-section mt-3">Inventory</li>
 
     @can('warehouse-list')
@@ -136,6 +136,7 @@
         </a>
     </li>
     @endcan
+    @canany(['stock-transfer-list', 'stock-transfer-create'])
     <li class="nav-item">
         <a href="{{ route('stock-transfers.index') }}"
            class="nav-link px-3 py-2 sidebar-link {{ request()->routeIs('stock-transfers.*') ? 'active' : '' }}">
@@ -144,8 +145,10 @@
         </a>
     </li>
     @endcanany
+    @endcanany
 
     {{-- Expiry Management --}}
+    @can('expiry-list')
     @php
         // Same window as the Expiry Management page (expired + next 3 months)
         $expiryCount = \App\Models\StockInItem::where('balance_quantity', '>', 0)
@@ -155,13 +158,6 @@
                       $q2->where('expiry_date', '>=', \Carbon\Carbon::today())
                          ->where('expiry_date', '<=', \Carbon\Carbon::today()->addMonths(3));
                   });
-            })->count();
-        // QC page rejects expired stock on load, so count only stock that stays pending
-        $qcPendingCount = \App\Models\StockInItem::where('balance_quantity', '>', 0)
-            ->where('quality_clearance', 'pending')
-            ->where(function($q) {
-                $q->whereNull('expiry_date')
-                  ->orWhere('expiry_date', '>=', \Carbon\Carbon::today());
             })->count();
     @endphp
     <li class="nav-item mt-1">
@@ -174,7 +170,18 @@
             @endif
         </a>
     </li>
+    @endcan
 
+    @can('qc-list')
+    @php
+        // QC page rejects expired stock on load, so count only stock that stays pending
+        $qcPendingCount = \App\Models\StockInItem::where('balance_quantity', '>', 0)
+            ->where('quality_clearance', 'pending')
+            ->where(function($q) {
+                $q->whereNull('expiry_date')
+                  ->orWhere('expiry_date', '>=', \Carbon\Carbon::today());
+            })->count();
+    @endphp
     <li class="nav-item mt-1">
         <a href="{{ route('qc.index') }}"
            class="nav-link px-3 py-2 sidebar-link d-flex align-items-center {{ request()->routeIs('qc.*') ? 'active' : '' }}">
@@ -185,6 +192,7 @@
             @endif
         </a>
     </li>
+    @endcan
 
     {{-- Parties / Logistics --}}
     @canany(['vendor-list', 'customer-list', 'transporter-list', 'arrived-from-list'])
@@ -232,8 +240,10 @@
     @endcanany
 
     {{-- Security & User Management --}}
+    @canany(['user-list', 'shift-list', 'role-list', 'login-log-list'])
     <li class="sidebar-section mt-3">Security & Users</li>
 
+    @can('user-list')
     <li class="nav-item">
         <a href="{{ route('users.index') }}"
            class="nav-link px-3 py-2 sidebar-link {{ request()->routeIs('users.*') ? 'active' : '' }}">
@@ -241,7 +251,9 @@
             <span>Users & Access</span>
         </a>
     </li>
+    @endcan
 
+    @can('shift-list')
     <li class="nav-item">
         <a href="{{ route('shifts.index') }}"
            class="nav-link px-3 py-2 sidebar-link {{ request()->routeIs('shifts.*') ? 'active' : '' }}">
@@ -249,7 +261,9 @@
             <span>Work Shifts</span>
         </a>
     </li>
+    @endcan
 
+    @can('role-list')
     <li class="nav-item">
         <a href="{{ route('roles.index') }}"
            class="nav-link px-3 py-2 sidebar-link {{ request()->routeIs('roles.*') ? 'active' : '' }}">
@@ -257,7 +271,9 @@
             <span>Roles & Permissions</span>
         </a>
     </li>
+    @endcan
 
+    @can('login-log-list')
     <li class="nav-item">
         <a href="{{ route('login-logs.index') }}"
            class="nav-link px-3 py-2 sidebar-link {{ request()->routeIs('login-logs.*') ? 'active' : '' }}">
@@ -265,6 +281,8 @@
             <span>Login Audit Log</span>
         </a>
     </li>
+    @endcan
+    @endcanany
 
     {{-- Reports --}}
     @canany(['report-inbound', 'report-outbound', 'report-warehouse-stock', 'report-warehouse-capacity', 'report-all-stocks', 'report-stock-ledger'])
