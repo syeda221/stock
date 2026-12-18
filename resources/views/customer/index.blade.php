@@ -5,7 +5,9 @@
 <div class="card shadow-sm">
     <div class="card-header d-flex justify-content-between">
         <h6 class="mb-0">Customers</h6>
+        @can('customer-create')
         <a href="{{ route('customer.create') }}" class="btn btn-sm btn-primary">+ Add</a>
+        @endcan
     </div>
 
     <div class="card-body p-3">
@@ -70,9 +72,12 @@
                         </span>
                     </td>
                     <td>
+                        @can('customer-edit')
                         <a href="{{ route('customer.edit',$c->id) }}"
                            class="btn btn-sm btn-warning">Edit</a>
+                        @endcan
 
+                        @can('customer-delete')
                         <form action="{{ route('customer.destroy',$c->id) }}"
                               method="POST"
                               class="d-inline"
@@ -81,6 +86,7 @@
                             @method('DELETE')
                             <button class="btn btn-sm btn-danger">Delete</button>
                         </form>
+                        @endcan
                     </td>
                 </tr>
                 @endforeach

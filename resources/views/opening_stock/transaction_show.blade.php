@@ -79,9 +79,11 @@
       <i class="bi bi-arrow-left"></i> Back to List
     </a>
     <div class="d-flex gap-2">
+      @can('opening-stock-edit')
       <a href="{{ route('opening-stock.transaction.edit', $stockIn) }}" class="btn btn-sm btn-outline-warning">
         <i class="bi bi-pencil"></i> Edit Entire Entry
       </a>
+      @endcan
       <button onclick="window.print()" class="btn btn-sm btn-primary">
         <i class="bi bi-printer"></i> Print Document
       </button>

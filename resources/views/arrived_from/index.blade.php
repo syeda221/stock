@@ -5,9 +5,11 @@
 <div class="card shadow-sm">
     <div class="card-header d-flex justify-content-between align-items-center">
         <h6 class="mb-0">Arrived From</h6>
+        @can('arrived-from-create')
         <a href="{{ route('arrived-from.create') }}" class="btn btn-sm btn-primary">
             + Add Arrived From
         </a>
+        @endcan
     </div>
 
     <div class="card-body p-3">
@@ -78,11 +80,14 @@
                             @endif
                         </td>
                         <td>
+                            @can('arrived-from-edit')
                             <a href="{{ route('arrived-from.edit', $arrivedFrom->id) }}"
                                class="btn btn-sm btn-warning">
                                 Edit
                             </a>
+                            @endcan
 
+                            @can('arrived-from-delete')
                             <form action="{{ route('arrived-from.destroy', $arrivedFrom->id) }}"
                                   method="POST"
                                   class="d-inline"
@@ -93,6 +98,7 @@
                                     Delete
                                 </button>
                             </form>
+                            @endcan
                         </td>
                     </tr>
                 @empty

@@ -14,9 +14,11 @@
             <h4 class="fw-bold text-dark mb-1"><i class="bi bi-person-badge-fill text-primary me-2"></i>Roles & Permissions Management</h4>
             <p class="text-secondary small mb-0">Define security roles and assign granular module permissions</p>
         </div>
+        @can('role-create')
         <a href="{{ route('roles.create') }}" class="btn btn-primary btn-sm rounded-3 px-3 fw-semibold">
             <i class="bi bi-shield-plus me-1"></i> Create New Role
         </a>
+        @endcan
     </div>
 
     @if(session('success'))
@@ -68,9 +70,12 @@
                         </td>
                         <td class="pe-4 text-end">
                             <div class="d-inline-flex gap-1">
+                                @can('role-edit')
                                 <a href="{{ route('roles.edit', $role->id) }}" class="btn btn-outline-primary btn-sm rounded-3 px-3 fw-semibold">
                                     <i class="bi bi-pencil me-1"></i> Edit
                                 </a>
+                                @endcan
+                                @can('role-delete')
                                 @if($role->name !== 'Super Admin')
                                     <form action="{{ route('roles.destroy', $role->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Delete role {{ $role->name }}?');">
                                         @csrf
@@ -80,6 +85,7 @@
                                         </button>
                                     </form>
                                 @endif
+                                @endcan
                             </div>
                         </td>
                     </tr>

@@ -28,10 +28,12 @@
                    placeholder="Search group...">
         </div> -->
 
+        @can('product-group-create')
         <a href="{{ route('product-group.create') }}"
            class="btn btn-sm btn-primary rounded-pill shadow-sm px-3">
             <i class="bi bi-plus-lg me-1"></i> Add Product Group
         </a>
+        @endcan
     </div>
 </div>
 
@@ -123,11 +125,14 @@
 
                             <td class="text-end">
                                 <div class="btn-group">
+                                    @can('product-group-edit')
                                     <a href="{{ route('product-group.edit', $group->id) }}"
                                        class="btn btn-sm btn-outline-primary rounded-pill">
                                         <i class="bi bi-pencil-square me-1"></i> Edit
                                     </a>
+                                    @endcan
 
+                                    @can('product-group-delete')
                                     <form action="{{ route('product-group.destroy', $group->id) }}"
                                           method="POST"
                                           class="d-inline"
@@ -138,6 +143,7 @@
                                             <i class="bi bi-trash3 me-1"></i> Delete
                                         </button>
                                     </form>
+                                    @endcan
                                 </div>
                             </td>
                         </tr>

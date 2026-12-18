@@ -5,9 +5,11 @@
 <div class="card shadow-sm">
     <div class="card-header d-flex justify-content-between align-items-center">
         <h6 class="mb-0">Transporters</h6>
+        @can('transporter-create')
         <a href="{{ route('transporter.create') }}" class="btn btn-sm btn-primary">
             + Add Transporter
         </a>
+        @endcan
     </div>
 
     <div class="card-body p-3">
@@ -78,11 +80,14 @@
                             @endif
                         </td>
                         <td>
+                            @can('transporter-edit')
                             <a href="{{ route('transporter.edit', $transporter->id) }}"
                                class="btn btn-sm btn-warning">
                                 Edit
                             </a>
+                            @endcan
 
+                            @can('transporter-delete')
                             <form action="{{ route('transporter.destroy', $transporter->id) }}"
                                   method="POST"
                                   class="d-inline"
@@ -93,6 +98,7 @@
                                     Delete
                                 </button>
                             </form>
+                            @endcan
                         </td>
                     </tr>
                 @empty

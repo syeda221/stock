@@ -17,6 +17,7 @@
 <ul class="nav flex-column gap-1 sidebar-nav">
 
     {{-- Dashboard --}}
+    @can('dashboard-view')
     <li class="nav-item">
         <a href="{{ route('dashboard') }}"
            class="nav-link px-3 py-2 sidebar-link {{ request()->routeIs('dashboard') ? 'active' : '' }}">
@@ -24,6 +25,7 @@
             <span>Dashboard</span>
         </a>
     </li>
+    @endcan
 
     {{-- Masters --}}
     @canany(['uom-list', 'packing-type-list', 'product-category-list', 'product-group-list', 'product-list'])
@@ -76,6 +78,8 @@
             <span>Products</span>
         </a>
     </li>
+    @endcan
+    @canany(['product-create', 'product-category-create', 'product-group-create', 'uom-create', 'packing-type-create'])
     <li class="nav-item">
         <a href="{{ route('product.wizard') }}"
            class="nav-link px-3 py-2 sidebar-link {{ request()->routeIs('product.wizard') ? 'active' : '' }}">
@@ -83,7 +87,7 @@
             <span>Master Setup Wizard</span>
         </a>
     </li>
-    @endcan
+    @endcanany
     @endcanany
 
     {{-- Inventory --}}

@@ -451,9 +451,15 @@ body, .trf-page * { font-family: 'Inter', sans-serif; }
                         <div class="fw-bold text-dark" id="dest_label_display">—</div>
                         <div class="small text-muted" id="dest_pallet_display">—</div>
                     </div>
+                    @can('stock-transfer-create')
                     <button id="btn_confirm_transfer" class="wizard-btn wizard-btn-success w-100" disabled onclick="confirmTransfer()">
                         <i class="bi bi-check-circle-fill"></i> Confirm & Transfer
                     </button>
+                    @else
+                    <div class="alert alert-warning py-2 px-3 small mb-0">
+                        You have view-only access to Stock Transfers.
+                    </div>
+                    @endcan
                 </div>
             </div>
         </div>

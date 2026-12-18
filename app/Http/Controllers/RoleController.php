@@ -25,13 +25,16 @@ class RoleController extends Controller
     {
         $request->validate([
             'name' => 'required|unique:roles,name',
-            'permissions' => 'array'
+            'permissions' => 'array',
+            'permissions.*' => 'exists:permissions,name',
         ]);
 
         $role = Role::create(['name' => $request->name]);
         if ($request->has('permissions')) {
             $role->syncPermissions($request->permissions);
         }
+
+        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
 
         return redirect()->route('roles.index')->with('success', 'Role created successfully.');
     }
@@ -48,11 +51,18 @@ class RoleController extends Controller
     {
         $request->validate([
             'name' => 'required|unique:roles,name,' . $role->id,
-            'permissions' => 'array'
+            'permissions' => 'array',
+            'permissions.*' => 'exists:permissions,name',
         ]);
 
-        $role->update(['name' => $request->name]);
-        $role->syncPermissions($request->permissions ?? []);
+        if ($role->name === 'Super Admin') {
+            $role->syncPermissions(Permission::all());
+        } else {
+            $role->update(['name' => $request->name]);
+            $role->syncPermissions($request->permissions ?? []);
+        }
+
+        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
 
         return redirect()->route('roles.index')->with('success', 'Role updated successfully.');
     }
@@ -71,20 +81,47 @@ class RoleController extends Controller
     {
         $grouped = [];
         foreach ($permissions as $p) {
-            $parts = explode('-', $p->name);
-            $module = count($parts) > 1 ? ucfirst(end($parts)) : 'General';
-            // Custom module mapping
-            if (str_contains($p->name, 'inbound')) $module = 'Inbound Management';
-            elseif (str_contains($p->name, 'outbound')) $module = 'Outbound Management';
-            elseif (str_contains($p->name, 'stock-transfer')) $module = 'Stock Transfers';
-            elseif (str_contains($p->name, 'qc')) $module = 'Quality Control (QC)';
-            elseif (str_contains($p->name, 'expiry')) $module = 'Expiry & Sale Controls';
-            elseif (str_contains($p->name, 'report')) $module = 'Reports & Analytics';
-            elseif (str_contains($p->name, 'product')) $module = 'Products Catalog';
-            elseif (str_contains($p->name, 'master')) $module = 'Master Data';
-            elseif (str_contains($p->name, 'warehouse')) $module = 'Warehouses';
-            elseif (str_contains($p->name, 'user') || str_contains($p->name, 'role') || str_contains($p->name, 'shift') || str_contains($p->name, 'log')) $module = 'Security & Administration';
-            elseif (str_contains($p->name, 'dashboard')) $module = 'Dashboard';
+            $name = $p->name;
+
+            if (str_starts_with($name, 'report-')) {
+                $module = 'Reports & Analytics';
+            } elseif (str_starts_with($name, 'dashboard-')) {
+                $module = 'Dashboard';
+            } elseif (str_starts_with($name, 'inbound-')) {
+                $module = 'Inbound Management';
+            } elseif (str_starts_with($name, 'outbound-')) {
+                $module = 'Outbound Management';
+            } elseif (str_starts_with($name, 'opening-stock-')) {
+                $module = 'Opening Stock';
+            } elseif (str_starts_with($name, 'stock-transfer-')) {
+                $module = 'Stock Transfers';
+            } elseif (str_starts_with($name, 'qc-')) {
+                $module = 'Quality Control (QC)';
+            } elseif (str_starts_with($name, 'expiry-')) {
+                $module = 'Expiry & Sale Controls';
+            } elseif (str_starts_with($name, 'product-')) {
+                $module = 'Products Catalog';
+            } elseif (str_starts_with($name, 'uom-') || str_starts_with($name, 'packing-type-')) {
+                $module = 'Master Data (UOM & Packing)';
+            } elseif (str_starts_with($name, 'warehouse-')) {
+                $module = 'Warehouses';
+            } elseif (
+                str_starts_with($name, 'vendor-') ||
+                str_starts_with($name, 'customer-') ||
+                str_starts_with($name, 'transporter-') ||
+                str_starts_with($name, 'arrived-from-')
+            ) {
+                $module = 'Parties & Logistics';
+            } elseif (
+                str_starts_with($name, 'user-') ||
+                str_starts_with($name, 'role-') ||
+                str_starts_with($name, 'shift-') ||
+                str_starts_with($name, 'login-log-')
+            ) {
+                $module = 'Security & Administration';
+            } else {
+                $module = 'General';
+            }
 
             $grouped[$module][] = $p;
         }

@@ -21,6 +21,47 @@ class DashboardController extends Controller
      */
     public function index(Request $request)
     {
+        $user = $request->user();
+        if ($user && !$user->can('dashboard-view')) {
+            $fallbackRoutes = [
+                'inbound-list' => 'inbound.index',
+                'outbound-list' => 'outbound.index',
+                'opening-stock-list' => 'opening-stock.index',
+                'stock-transfer-list' => 'stock-transfers.index',
+                'stock-transfer-create' => 'stock-transfers.index',
+                'product-list' => 'product.index',
+                'warehouse-list' => 'warehouse.index',
+                'vendor-list' => 'vendor.index',
+                'customer-list' => 'customer.index',
+                'transporter-list' => 'transporter.index',
+                'arrived-from-list' => 'arrived-from.index',
+                'uom-list' => 'uom.index',
+                'packing-type-list' => 'packing-type.index',
+                'product-category-list' => 'product-category.index',
+                'product-group-list' => 'product-group.index',
+                'expiry-list' => 'expiry.index',
+                'qc-list' => 'qc.index',
+                'report-all-stocks' => 'reports.all-stocks',
+                'report-stock-ledger' => 'reports.stock-ledger',
+                'report-warehouse-stock' => 'reports.warehouse-stock',
+                'report-warehouse-capacity' => 'reports.warehouse-capacity',
+                'report-inbound' => 'reports.inbound',
+                'report-outbound' => 'reports.outbound',
+                'user-list' => 'users.index',
+                'role-list' => 'roles.index',
+                'shift-list' => 'shifts.index',
+                'login-log-list' => 'login-logs.index',
+            ];
+
+            foreach ($fallbackRoutes as $permission => $routeName) {
+                if ($user->can($permission)) {
+                    return redirect()->route($routeName);
+                }
+            }
+
+            return redirect()->route('profile.edit');
+        }
+
         // Basic counts
         $stats = [
             'products' => Product::count(),

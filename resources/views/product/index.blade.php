@@ -32,18 +32,24 @@
            class="btn btn-sm btn-outline-success rounded-pill px-3">
             <i class="bi bi-download me-1"></i> Export
         </a>
+        @can('product-create')
         <a href="{{ route('product.import') }}"
            class="btn btn-sm btn-outline-info rounded-pill px-3">
             <i class="bi bi-upload me-1"></i> Import
         </a>
+        @endcan
+        @canany(['product-create', 'product-category-create', 'product-group-create', 'uom-create', 'packing-type-create'])
         <a href="{{ route('product.wizard') }}"
            class="btn btn-sm btn-outline-dark rounded-pill shadow-sm px-3 fw-bold">
             <i class="bi bi-magic me-1"></i> Setup Wizard
         </a>
+        @endcanany
+        @can('product-create')
         <a href="{{ route('product.create') }}"
            class="btn btn-sm btn-primary rounded-pill shadow-sm px-3">
             <i class="bi bi-plus-lg me-1"></i> Add Product
         </a>
+        @endcan
     </div>
 </div>
 
@@ -184,11 +190,14 @@
 
                             <td class="text-end">
                                 <div class="btn-group">
+                                    @can('product-edit')
                                     <a href="{{ route('product.edit', $product->id) }}"
                                        class="btn btn-sm btn-outline-primary rounded-pill">
                                         <i class="bi bi-pencil-square me-1"></i> Edit
                                     </a>
+                                    @endcan
 
+                                    @can('product-delete')
                                     <form action="{{ route('product.destroy', $product->id) }}"
                                           method="POST"
                                           class="d-inline"
@@ -199,6 +208,7 @@
                                             <i class="bi bi-trash3 me-1"></i> Delete
                                         </button>
                                     </form>
+                                    @endcan
                                 </div>
                             </td>
                         </tr>

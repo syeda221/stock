@@ -19,15 +19,21 @@
             <p class="text-secondary small mb-0">Control user accounts, assigned shifts, access status & security roles</p>
         </div>
         <div class="d-flex gap-2">
+            @can('shift-list')
             <a href="{{ route('shifts.index') }}" class="btn btn-outline-secondary btn-sm rounded-3 px-3 fw-semibold">
                 <i class="bi bi-clock-history me-1"></i> Manage Shifts
             </a>
+            @endcan
+            @can('login-log-list')
             <a href="{{ route('login-logs.index') }}" class="btn btn-outline-dark btn-sm rounded-3 px-3 fw-semibold">
                 <i class="bi bi-shield-check me-1"></i> Login Audit Log
             </a>
+            @endcan
+            @can('user-create')
             <a href="{{ route('users.create') }}" class="btn btn-primary btn-sm rounded-3 px-3 fw-semibold">
                 <i class="bi bi-person-plus-fill me-1"></i> Create User
             </a>
+            @endcan
         </div>
     </div>
 
@@ -101,6 +107,7 @@
                         </td>
                         <td class="pe-4 text-end">
                             <div class="d-inline-flex gap-1 align-items-center">
+                                @can('user-edit')
                                 <form action="{{ route('users.toggle-status', $u->id) }}" method="POST" class="d-inline">
                                     @csrf
                                     @if($u->is_active)
@@ -116,6 +123,8 @@
                                 <a href="{{ route('users.edit', $u->id) }}" class="btn btn-outline-primary btn-action">
                                     <i class="bi bi-pencil me-1"></i> Edit
                                 </a>
+                                @endcan
+                                @can('user-delete')
                                 @if(!$u->hasRole('Super Admin'))
                                     <form action="{{ route('users.destroy', $u->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Delete user {{ $u->name }}?');">
                                         @csrf
@@ -125,6 +134,7 @@
                                         </button>
                                     </form>
                                 @endif
+                                @endcan
                             </div>
                         </td>
                     </tr>

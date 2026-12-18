@@ -74,10 +74,12 @@
         <i class="bi bi-download me-1"></i>Export CSV
       </a>
       {{-- Import CSV button hidden as per request --}}
+      @can('inbound-create')
       <a href="{{ route('inbound.create') }}" class="btn btn-sm fw-bold"
          style="background:linear-gradient(135deg,#3b82f6,#1d4ed8); color:#fff; border:none; border-radius:8px; font-size:11px; padding:6px 16px;">
         <i class="bi bi-plus-lg me-1"></i>New Inbound
       </a>
+      @endcan
     </div>
   </div>
 
@@ -231,12 +233,14 @@
                       data-invoice="{{ $tx->dispatched_invoice_no ?: '#IBD-'.$tx->id }}">
                 <i class="bi bi-list-columns-reverse"></i> Details
               </button>
+              @can('inbound-edit')
               <a href="{{ route('inbound.edit', $tx->id) }}"
                  class="btn btn-sm btn-warning fw-bold text-white d-inline-flex align-items-center gap-1 shadow-sm"
                  style="font-size:11px; padding:5px 13px; border-radius:20px; border:none; background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);"
                  title="Edit Entry">
                 <i class="bi bi-pencil"></i> Edit
               </a>
+              @endcan
             </div>
           </td>
         </tr>
@@ -456,9 +460,11 @@ document.addEventListener('click', function(e) {
 
             var productTag = item.is_transferred ? ' <span class="badge bg-primary rounded-pill" style="font-size:10px;">Transferred</span>' : '';
             var actionHtml = '';
+            @can('inbound-edit')
             if (item.is_transferred) {
                 actionHtml = '<button type="button" class="btn btn-sm btn-outline-info split-batch-btn" data-id="' + item.id + '" data-units="' + item.units_received + '" data-sap="' + (item.sap_batch||'') + '" style="font-size: 11px;">Split</button>';
             }
+            @endcan
 
             var tr = document.createElement('tr');
             tr.innerHTML =

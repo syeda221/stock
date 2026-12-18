@@ -174,6 +174,7 @@
          style="background:#134e26; color:#4ade80; border:1px solid #166534; font-size:11px; border-radius:8px; font-weight:600;">
         <i class="bi bi-download me-1"></i>Export
       </a>
+      @can('opening-stock-create')
       <a href="{{ route('opening-stock.import') }}" class="btn btn-sm"
          style="background:#172554; color:#60a5fa; border:1px solid #1e40af; font-size:11px; border-radius:8px; font-weight:600;">
         <i class="bi bi-upload me-1"></i>Import
@@ -182,6 +183,7 @@
          style="background:linear-gradient(135deg,#3b82f6,#1d4ed8); color:#fff; border:none; border-radius:8px; font-size:11px; padding:6px 16px;">
         <i class="bi bi-plus-lg me-1"></i>Add Opening Stock
       </a>
+      @endcan
     </div>
   </div>
 
@@ -261,9 +263,12 @@
                   <a href="{{ route('opening-stock.transaction.show', $tx) }}" class="btn btn-sm btn-info text-white fw-bold d-inline-flex align-items-center gap-1 shadow-sm" style="font-size:11px; padding:4px 10px; border-radius:6px; border:none; background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);">
                     <i class="bi bi-eye"></i> View Sheet
                   </a>
+                  @can('opening-stock-edit')
                   <a href="{{ route('opening-stock.transaction.edit', $tx) }}" class="btn btn-sm btn-warning text-white fw-bold d-inline-flex align-items-center gap-1 shadow-sm" style="font-size:11px; padding:4px 10px; border-radius:6px; border:none; background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);">
                     <i class="bi bi-pencil"></i> Edit Sheet
                   </a>
+                  @endcan
+                  @can('opening-stock-delete')
                   <form action="{{ route('opening-stock.transaction.destroy', $tx) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this complete opening stock transaction?');" style="display:inline;">
                     @csrf
                     @method('DELETE')
@@ -271,6 +276,7 @@
                       <i class="bi bi-trash"></i>
                     </button>
                   </form>
+                  @endcan
                 </div>
               </td>
             </tr>
@@ -424,12 +430,14 @@
                        title="View Document #OS-{{ $sIds->first() }}">
                       <i class="bi bi-file-earmark-text"></i> #OS-{{ $sIds->first() }}
                     </a>
+                    @can('opening-stock-edit')
                     <a href="{{ route('opening-stock.transaction.edit', $sIds->first()) }}"
                        class="btn btn-sm btn-warning fw-bold text-white d-inline-flex align-items-center gap-1 shadow-sm"
                        style="font-size:11px; padding:4px 9px; border-radius:15px; border:none; background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);"
                        title="Edit Sheet #OS-{{ $sIds->first() }}">
                       <i class="bi bi-pencil"></i> Edit
                     </a>
+                    @endcan
                   @elseif($sIds->count() > 1)
                     <!-- View Sheet Dropdown -->
                     <div class="btn-group">
@@ -451,6 +459,7 @@
                       </ul>
                     </div>
 
+                    @can('opening-stock-edit')
                     <!-- Edit Sheet Dropdown -->
                     <div class="btn-group">
                       <button type="button" class="btn btn-sm btn-warning fw-bold text-white dropdown-toggle d-inline-flex align-items-center gap-1 shadow-sm"
@@ -470,6 +479,7 @@
                         @endforeach
                       </ul>
                     </div>
+                    @endcan
                   @endif
                 </div>
               </td>
@@ -725,7 +735,9 @@ document.addEventListener('click', function(e) {
                 var docBtnHtml = stockInId 
                     ? '<div class="d-flex gap-1 justify-content-center">' +
                         '<a href="/opening-stock/transaction/' + stockInId + '" class="btn btn-sm btn-outline-primary py-0 px-2 fw-bold" style="font-size:10.5px;" title="View Document #OS-' + stockInId + '"><i class="bi bi-file-earmark-text"></i> #OS-' + stockInId + '</a>' +
+                        @can('opening-stock-edit')
                         '<a href="/opening-stock/transaction/' + stockInId + '/edit" class="btn btn-sm btn-outline-warning py-0 px-2" style="font-size:10.5px;" title="Edit Entry"><i class="bi bi-pencil"></i></a>' +
+                        @endcan
                       '</div>'
                     : '—';
 

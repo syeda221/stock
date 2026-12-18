@@ -28,10 +28,12 @@
                    placeholder="Search warehouse...">
         </div> -->
 
+        @can('warehouse-create')
         <a href="{{ route('warehouse.create') }}"
            class="btn btn-sm btn-primary rounded-pill shadow-sm px-3">
             <i class="bi bi-plus-lg me-1"></i> Add Warehouse
         </a>
+        @endcan
     </div>
 </div>
 
@@ -157,11 +159,14 @@
 
                             <td class="text-end">
                                 <div class="btn-group">
+                                    @can('warehouse-edit')
                                     <a href="{{ route('warehouse.edit', $warehouse->id) }}"
                                        class="btn btn-sm btn-outline-primary rounded-pill">
                                         <i class="bi bi-pencil-square me-1"></i> Edit
                                     </a>
+                                    @endcan
 
+                                    @can('warehouse-delete')
                                     <form action="{{ route('warehouse.destroy', $warehouse->id) }}"
                                           method="POST"
                                           class="d-inline"
@@ -172,6 +177,7 @@
                                             <i class="bi bi-trash3 me-1"></i> Delete
                                         </button>
                                     </form>
+                                    @endcan
                                 </div>
                             </td>
                         </tr>

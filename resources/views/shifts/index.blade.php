@@ -15,12 +15,16 @@
             <p class="text-secondary small mb-0">Define working hours and shifts to restrict staff access outside shift timings</p>
         </div>
         <div class="d-flex gap-2">
+            @can('user-list')
             <a href="{{ route('users.index') }}" class="btn btn-outline-secondary btn-sm rounded-3 px-3 fw-semibold">
                 <i class="bi bi-people me-1"></i> Back to Users
             </a>
+            @endcan
+            @can('shift-create')
             <button class="btn btn-primary btn-sm rounded-3 px-3 fw-semibold" data-bs-toggle="modal" data-bs-target="#createShiftModal">
                 <i class="bi bi-plus-circle me-1"></i> Add New Shift
             </button>
+            @endcan
         </div>
     </div>
 
@@ -76,10 +80,13 @@
                         </td>
                         <td class="pe-4 text-end">
                             <div class="d-inline-flex gap-1">
+                                @can('shift-edit')
                                 <button class="btn btn-outline-primary btn-sm rounded-3 px-3 fw-semibold" 
                                         data-bs-toggle="modal" data-bs-target="#editShiftModal{{ $shift->id }}">
                                     <i class="bi bi-pencil me-1"></i> Edit
                                 </button>
+                                @endcan
+                                @can('shift-delete')
                                 <form action="{{ route('shifts.destroy', $shift->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Delete shift {{ $shift->name }}?');">
                                     @csrf
                                     @method('DELETE')
@@ -87,6 +94,7 @@
                                         <i class="bi bi-trash"></i>
                                     </button>
                                 </form>
+                                @endcan
                             </div>
                         </td>
                     </tr>

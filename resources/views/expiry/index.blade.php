@@ -61,12 +61,18 @@
                                 <td class="text-end fw-bold">{{ number_format($item->balance_quantity, 2) }}</td>
                                 <td><span class="badge bg-danger">Expired</span></td>
                                 <td class="text-center">
+                                    @can('expiry-toggle')
                                     <form action="{{ route('expiry.toggle-sale', $item) }}" method="POST" style="display:inline;">
                                         @csrf
                                         <button type="submit" class="btn btn-sm {{ $item->allow_expired_sale ? 'btn-success' : 'btn-outline-secondary' }}">
                                             {{ $item->allow_expired_sale ? 'Block' : 'Allow' }}
                                         </button>
                                     </form>
+                                    @else
+                                        <span class="badge {{ $item->allow_expired_sale ? 'bg-success' : 'bg-secondary' }}">
+                                            {{ $item->allow_expired_sale ? 'Allowed' : 'Blocked' }}
+                                        </span>
+                                    @endcan
                                 </td>
                             </tr>
                             @empty
@@ -135,12 +141,18 @@
                                     @endif
                                 </td>
                                 <td class="text-center">
+                                    @can('expiry-toggle')
                                     <form action="{{ route('expiry.toggle-sale', $item) }}" method="POST" style="display:inline;">
                                         @csrf
                                         <button type="submit" class="btn btn-sm {{ $item->allow_expired_sale ? 'btn-success' : 'btn-outline-secondary' }}">
                                             {{ $item->allow_expired_sale ? 'Block' : 'Allow' }}
                                         </button>
                                     </form>
+                                    @else
+                                        <span class="badge {{ $item->allow_expired_sale ? 'bg-success' : 'bg-secondary' }}">
+                                            {{ $item->allow_expired_sale ? 'Allowed' : 'Blocked' }}
+                                        </span>
+                                    @endcan
                                 </td>
                             </tr>
                             @empty

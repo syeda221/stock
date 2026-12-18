@@ -50,10 +50,12 @@
             <i class="bi bi-download me-1"></i>Export CSV
         </a>
         {{-- Import CSV button hidden as per request --}}
+        @can('outbound-create')
         <a href="{{ route('outbound.create') }}" class="btn btn-sm fw-bold"
            style="background:linear-gradient(135deg,#3b82f6,#1d4ed8); color:#fff; border:none; border-radius:8px; font-size:11px; padding:6px 16px;">
             <i class="bi bi-plus-lg me-1"></i>New Outbound
         </a>
+        @endcan
     </div>
 </div>
 
@@ -297,18 +299,22 @@
                                     <i class="bi bi-list-columns-reverse me-1"></i> Details
                                 </button>
 
+                                @can('outbound-edit')
                                 <a href="{{ route('outbound.edit', $tx->id) }}"
                                    class="btn btn-sm btn-warning text-white fw-bold d-inline-flex align-items-center gap-1 shadow-sm"
                                    style="font-size:11px; padding:4px 12px; border-radius:20px; border:none; background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);"
                                    title="Edit Entry">
                                     <i class="bi bi-pencil"></i> Edit
                                 </a>
+                                @endcan
 
+                                @can('outbound-invoice')
                                 <a href="{{ route('outbound.invoice', $tx->id) }}"
                                    class="btn btn-sm btn-outline-secondary"
                                    target="_blank" title="Pick List">
                                     <i class="bi bi-file-text"></i>
                                 </a>
+                                @endcan
 
                                 <a href="{{ route('outbound.dispatch_details', $tx->id) }}"
                                    class="btn btn-sm btn-outline-info"
@@ -316,11 +322,13 @@
                                     <i class="bi bi-receipt"></i>
                                 </a>
 
+                                @can('outbound-dc')
                                 <a href="{{ route('outbound.dc', $tx->id) }}"
                                    class="btn btn-sm btn-outline-dark"
                                    target="_blank" title="Gate Pass">
                                     <i class="bi bi-file-earmark"></i>
                                 </a>
+                                @endcan
                             </div>
                         </td>
                     </tr>

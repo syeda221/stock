@@ -154,10 +154,12 @@
         <small class="text-muted">Manage quality clearance for all stock batches</small>
     </div>
     <div class="d-flex gap-2 flex-wrap">
+        @can('qc-manage')
         <button id="autoRejectExpiredBtn" class="btn btn-sm fw-bold"
            style="background:linear-gradient(135deg,#dc2626,#991b1b);color:#fff;border:none;border-radius:20px;font-size:11px;padding:6px 16px;">
             <i class="bi bi-clock-history me-1"></i>Auto-Reject Expired
         </button>
+        @endcan
         <a href="{{ route('qc.index', ['qc_status'=>'pending']) }}"
            class="btn btn-sm fw-semibold"
            style="background:#fef3c7;color:#92400e;border:1.5px solid #fde68a;border-radius:20px;font-size:11px;">
@@ -270,6 +272,7 @@
     </form>
 </div>
 
+@can('qc-manage')
 {{-- ══ BULK ACTION BAR ══ --}}
 <div class="bulk-bar" id="bulkBar">
     <i class="bi bi-ui-checks" style="color:#60a5fa; font-size:16px;"></i>
@@ -288,6 +291,7 @@
         <button class="btn btn-sm btn-outline-light" id="clearSelectionBtn" style="border-radius:8px;">Clear</button>
     </div>
 </div>
+@endcan
 
 {{-- ══ LOADING OVERLAY ══ --}}
 <div id="filterLoadingOverlay" style="display:none;" class="text-center py-4">
@@ -396,7 +400,8 @@
                         @endif
                         <select class="qc-pill-select qc-{{ $qc }} qc-status-select"
                                 data-item-id="{{ $item->id }}"
-                                data-original="{{ $qc }}">
+                                data-original="{{ $qc }}"
+                                @cannot('qc-manage') disabled @endcannot>
                             <option value="pending"  {{ $qc=='pending'  ? 'selected':'' }}>🟡 Pending</option>
                             <option value="approved" {{ $qc=='approved' ? 'selected':'' }}>🟢 Approved</option>
                             <option value="rejected" {{ $qc=='rejected' ? 'selected':'' }}>🔴 Rejected</option>
@@ -414,18 +419,23 @@
                                    class="qc-remarks-input"
                                    data-item-id="{{ $item->id }}"
                                    value="{{ $item->qc_remarks ?? '' }}"
-                                   placeholder="Enter QC remarks...">
+                                   placeholder="Enter QC remarks..."
+                                   @cannot('qc-manage') readonly @endcannot>
                         </div>
                         <span class="save-indicator" id="saved-{{ $item->id }}">
                             <i class="bi bi-check-circle-fill"></i> Saved
                         </span>
                     </td>
                     <td class="text-center">
+                        @can('qc-manage')
                         <button class="qc-save-btn save-qc-btn"
                                 data-item-id="{{ $item->id }}"
                                 title="Save QC">
                             <i class="bi bi-floppy me-1"></i>Save
                         </button>
+                        @else
+                        <span class="text-muted small">View Only</span>
+                        @endcan
                     </td>
                 </tr>
                 @empty
