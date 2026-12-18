@@ -474,12 +474,15 @@ class ReportController extends Controller
             // Data rows
             foreach ($stockIns as $stockIn) {
                 foreach ($stockIn->items as $item) {
-                    $warehouseDisplay = $stockIn->warehouse->name ?? '';
+                    if ($request->filled('qc_status') && $item->quality_clearance !== $request->qc_status) {
+                        continue;
+                    }
+                    $warehouseDisplay = $item->warehouse->name ?? ($stockIn->warehouse->name ?? '');
                     $unitsVal = $item->units_received ?? 0;
                     $qtyVal = $item->total_quantity ?? 0;
                     $balVal = $item->balance_quantity ?? 0;
                     $palletsVal = $item->pallets_used ?? 0;
-                    $rowNameVal = $item->warehouseRow->name ?? '';
+                    $rowNameVal = $item->warehouseRow?->row_name ?? '';
 
                     $pos = $inboundPositions[$item->id] ?? null;
 
@@ -566,7 +569,7 @@ class ReportController extends Controller
                         }
                     } else {
                         fputcsv($file, [
-                            $stockIn->created_at->format('d.m.Y h:i A'),
+                            $stockIn->created_at?->format('d.m.Y h:i A') ?? '',
                             $item->product?->item_code ?? '',
                             $item->product?->name ?? '',
                             $warehouseDisplay,
@@ -576,7 +579,7 @@ class ReportController extends Controller
                             $stockIn->po_no ?? $item->po_no ?? '',
                             $item->vendor_batch ?? '',
                             $item->sap_batch ?? '',
-                            $item->product->packingType->name ?? ($item->packing_snapshot ?? ''),
+                            $item->product?->packingType?->name ?? ($item->packing_snapshot ?? ''),
                             $item->pack_size_snapshot ?? '',
                             $unitsVal,
                             $qtyVal,
@@ -719,7 +722,7 @@ $item->hold_stock ? 'Yes' : 'No',
                     $unitsVal = $item->units_dispatch ?? 0;
                     $qtyVal = $item->dispatch_quantity ?? 0;
                     $palletsVal = $item->pallets_returned ?? 0;
-                    $rowNameVal = $item->warehouseRow->name ?? '';
+                    $rowNameVal = $item->warehouseRow?->row_name ?? '';
 
                     $pos = $outboundPositions[$item->id] ?? null;
 
@@ -800,7 +803,7 @@ $item->hold_stock ? 'Yes' : 'No',
                         }
                     } else {
                         fputcsv($file, [
-                            $stockOut->created_at->format('d.m.Y h:i A'),
+                            $stockOut->created_at?->format('d.m.Y h:i A') ?? '',
                             $item->product?->item_code ?? '',
                             $item->product?->name ?? '',
                             $warehouseDisplay,
@@ -810,7 +813,7 @@ $item->hold_stock ? 'Yes' : 'No',
                             $stockOut->po_no ?? $item->po_no ?? '',
                             $item->vendor_batch ?? '',
                             $item->sap_batch ?? '',
-                            $item->product->packingType->name ?? '',
+                            $item->product?->packingType?->name ?? '',
                             $item->pack_size_snapshot ?? '',
                             $unitsVal,
                             $qtyVal,
@@ -1009,7 +1012,7 @@ $item->hold_stock ? 'Yes' : 'No',
         $query = DB::table('stock_in_items')
             ->join('stock_ins', 'stock_in_items.stock_in_id', '=', 'stock_ins.id')
             ->join('products', 'stock_in_items.product_id', '=', 'products.id')
-            ->join('warehouses', 'stock_ins.warehouse_id', '=', 'warehouses.id')
+            ->join('warehouses', 'stock_in_items.warehouse_id', '=', 'warehouses.id')
             ->leftJoin('warehouse_rows', 'stock_in_items.warehouse_row_id', '=', 'warehouse_rows.id')
             ->select(
                 'stock_in_items.id as stock_in_item_id',
@@ -1101,6 +1104,9 @@ $item->hold_stock ? 'Yes' : 'No',
                     ->where('stock_in_item_id', $entry->stock_in_item_id)
                     ->sum('quantity');
 
+                $palletClones = [];
+                $palletCapacity = $entry->row_id ? (\App\Models\WarehouseRow::find($entry->row_id)->pallet_capacity ?? 0) : 0;
+
                 for ($p = $palletStart; $p <= $palletEnd; $p++) {
                     $clone = clone $entry;
                     $clone->pallets_used = 1;
@@ -1132,18 +1138,18 @@ $item->hold_stock ? 'Yes' : 'No',
                     $assignedQty += $clone->total_quantity;
                     $assignedBalance += $clone->balance_quantity;
 
-                    // Skip empty pallets
-                    if ($clone->balance_quantity <= 0) {
-                        continue;
-                    }
-
-                    // Use row capacity if available, otherwise just use p
-                    // Note: warehouse_rows capacity is not strictly fetched here, but we can assume it's available or not cap
-                    $palletCapacity = \App\Models\WarehouseRow::find($entry->row_id)->pallet_capacity ?? 0;
                     $displayP = ($palletCapacity > 0 && $p > $palletCapacity) ? $palletCapacity : $p;
                     $psPadded = str_pad($displayP, $rowDigitsMap[$mapKey] ?? 3, '0', STR_PAD_LEFT);
                     $clone->warehouse_display = "{$whPrefix}.{$rowLetter}{$psPadded}";
-                    $expanded->push($clone);
+                    $palletClones[] = $clone;
+                }
+
+                // Reconcile per-pallet balances with actual stock_in_items.balance_quantity
+                $this->reconcileLedgerPalletBalances($palletClones, $totalBalance);
+                foreach ($palletClones as $clone) {
+                    if ($clone->balance_quantity > 0) {
+                        $expanded->push($clone);
+                    }
                 }
             } else {
                 $entry->warehouse_display = !empty($entry->row_name) ? $entry->row_name : null;
@@ -1220,14 +1226,13 @@ $item->hold_stock ? 'Yes' : 'No',
             $balanceQuery = DB::table('stock_in_items')
                 ->where('product_id', $product->id);
 
-            // Apply warehouse filter
+            // Apply warehouse filter (always use item's actual warehouse_id)
             if ($request->filled('warehouse_id')) {
-                $openingQuery->where('stock_ins.warehouse_id', $request->warehouse_id);
+                $openingQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
                 $inboundQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
                 $outboundQuery->join('stock_outs', 'stock_out_items.stock_out_id', '=', 'stock_outs.id')
                     ->where('stock_outs.warehouse_id', $request->warehouse_id);
-                $balanceQuery->join('stock_ins as si', 'stock_in_items.stock_in_id', '=', 'si.id')
-                    ->where('si.warehouse_id', $request->warehouse_id);
+                $balanceQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
             }
 
             // Apply date range filter
@@ -1466,7 +1471,7 @@ $item->hold_stock ? 'Yes' : 'No',
                     $rowLetter = $rowLetterMap[$rowKey] ?? '';
                     if ($rowLetter) {
                         $whPrefix = \App\Models\Warehouse::getPrefix($wh->id, $wh->name ?? $item->warehouse_name, $item->row_name);
-                        $originalPallets = $item->pallets_used || 1;
+                        $originalPallets = (int) ($item->pallets_used ?: 1);
                         $pStart = (int) $item->pallet_start;
                         $startName = $rowLetter . str_pad($pStart, $rowDigitsMap[$rowKey] ?? 3, '0', STR_PAD_LEFT);
                         if ($originalPallets > 1) {
@@ -1642,12 +1647,11 @@ $item->hold_stock ? 'Yes' : 'No',
                     ->where('product_id', $product->id);
 
                 if ($request->filled('warehouse_id')) {
-                    $openingQuery->where('stock_ins.warehouse_id', $request->warehouse_id);
+                    $openingQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
                     $inboundQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
                     $outboundQuery->join('stock_outs', 'stock_out_items.stock_out_id', '=', 'stock_outs.id')
                         ->where('stock_outs.warehouse_id', $request->warehouse_id);
-                    $balanceQuery->join('stock_ins as si', 'stock_in_items.stock_in_id', '=', 'si.id')
-                        ->where('si.warehouse_id', $request->warehouse_id);
+                    $balanceQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
                 }
 
                 if ($request->filled('date_from')) {
@@ -2081,7 +2085,7 @@ $item->hold_stock ? 'Yes' : 'No',
         foreach ($inboundData as $entry) {
             $entry->pallet_end = null;
             $entry->warehouse_display = null;
-            if ($entry->warehouse_id && $entry->row_name) {
+            if ($entry->warehouse_id && $entry->row_name && ($entry->pallets_used ?? 0) > 0) {
                 $rowKey = $entry->warehouse_id . '-' . $entry->row_name;
                 if (!isset($rowPalletOffsets[$rowKey])) {
                     $rowPalletOffsets[$rowKey] = 0;
@@ -2359,12 +2363,22 @@ $item->hold_stock ? 'Yes' : 'No',
             ['path' => $request->url(), 'query' => $request->query()]
         );
 
-        // Calculate summary
+        // Calculate summary from filtered ledger entries
+        $filteredIn = $ledgerEntries->where('direction', 'IN');
+        $filteredOut = $ledgerEntries->where('direction', 'OUT');
+        $totalBalanceUnits = $filteredIn->sum(function ($entry) {
+            $packSize = (float) ($entry->pack_size ?? 0);
+            $bal = (float) ($entry->balance_quantity ?? 0);
+            return $packSize > 0 ? ($bal / $packSize) : $bal;
+        });
         $summary = [
             'total_entries' => $total,
-            'total_inbound_qty' => $inboundData->sum('quantity'),
-            'total_outbound_qty' => $outboundData->sum('quantity'),
-            'total_balance' => $inboundData->sum('balance_quantity'),
+            'total_inbound_qty' => $filteredIn->sum('quantity'),
+            'total_inbound_units' => $filteredIn->sum('units'),
+            'total_outbound_qty' => $filteredOut->sum('quantity'),
+            'total_outbound_units' => $filteredOut->sum('units'),
+            'total_balance' => $filteredIn->sum('balance_quantity'),
+            'total_balance_units' => $totalBalanceUnits,
             'unique_products' => $ledgerEntries->unique('product_id')->count(),
         ];
 
@@ -2513,6 +2527,12 @@ $item->hold_stock ? 'Yes' : 'No',
                     $q->orWhere('stock_in_items.' . $status . '_stock', 1);
                 }
             });
+        }
+
+        if ($request->boolean('near_expiry')) {
+            $inboundQuery->whereNotNull('stock_in_items.expiry_date')
+                         ->where('stock_in_items.expiry_date', '>=', now()->toDateString())
+                         ->where('stock_in_items.expiry_date', '<=', now()->addMonths(3)->toDateString());
         }
 
         [$selectedTypes, $regularTypes, $hasExpiredType, $hasNearExpiryType] = $this->applyLedgerInboundSourceTypes($inboundQuery, $request);

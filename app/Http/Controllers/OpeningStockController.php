@@ -560,7 +560,7 @@ class OpeningStockController extends Controller
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
         ];
 
-        $callback = function () use ($items, $rowLetterMap) {
+        $callback = function () use ($items, $rowLetterMap, $rowDigitsMap) {
             $file = fopen('php://output', 'w');
             fputcsv($file, [
                 'Date', 'Record ID', 'Item Code', 'Product Name', 'Warehouse', 'Category', 'UOM',
@@ -851,8 +851,8 @@ class OpeningStockController extends Controller
             if (empty($itemCode)) $rowErrors[] = 'Missing Item Code';
 
             // Units Received only required in full_replace or append mode
-            if (($importMode === 'full_replace' || $importMode === 'append') && (empty($units) || !is_numeric($units))) {
-                $rowErrors[] = 'Invalid Units Received';
+            if (($importMode === 'full_replace' || $importMode === 'append') && (empty($units) || !is_numeric($units) || (float) $units <= 0)) {
+                $rowErrors[] = 'Invalid Units Received (must be > 0)';
             }
 
             $product = null;
@@ -893,10 +893,40 @@ class OpeningStockController extends Controller
 
             $parseDate = function($dateStr) {
                 if (empty($dateStr)) return null;
-                if (preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/', $dateStr, $matches)) {
-                    return $matches[3] . '-' . str_pad($matches[2], 2, '0', STR_PAD_LEFT) . '-' . str_pad($matches[1], 2, '0', STR_PAD_LEFT);
+                $dateStr = trim($dateStr);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}/', $dateStr)) {
+                    return substr($dateStr, 0, 10);
                 }
-                return $dateStr;
+                if (preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/', $dateStr, $m)) {
+                    $y = strlen($m[3]) === 2 ? '20' . $m[3] : $m[3];
+                    $d = str_pad($m[1], 2, '0', STR_PAD_LEFT);
+                    $mo = str_pad($m[2], 2, '0', STR_PAD_LEFT);
+                    return checkdate((int) $mo, (int) $d, (int) $y) ? "{$y}-{$mo}-{$d}" : null;
+                }
+                if (preg_match('#^(\d{1,2})/(\d{1,2})/(\d{2,4})$#', $dateStr, $m)) {
+                    $y = strlen($m[3]) === 2 ? '20' . $m[3] : $m[3];
+                    $p1 = (int) $m[1];
+                    $p2 = (int) $m[2];
+                    // Default dd/mm/yyyy; fall back to mm/dd/yyyy only if second part > 12
+                    if ($p2 > 12 && $p1 <= 12) {
+                        $mo = str_pad((string) $p1, 2, '0', STR_PAD_LEFT);
+                        $d = str_pad((string) $p2, 2, '0', STR_PAD_LEFT);
+                    } else {
+                        $d = str_pad((string) $p1, 2, '0', STR_PAD_LEFT);
+                        $mo = str_pad((string) $p2, 2, '0', STR_PAD_LEFT);
+                    }
+                    return checkdate((int) $mo, (int) $d, (int) $y) ? "{$y}-{$mo}-{$d}" : null;
+                }
+                $ts = strtotime($dateStr);
+                return $ts ? date('Y-m-d', $ts) : null;
+            };
+
+            $parseBool = function($val) {
+                $v = strtolower(trim((string) $val));
+                if ($v === '') return null;
+                if (in_array($v, ['yes', '1', 'true'], true)) return true;
+                if (in_array($v, ['no', '0', 'false'], true)) return false;
+                return null;
             };
 
             $qcRaw = strtolower($getCell($row, 'Quality Check'));
@@ -919,8 +949,8 @@ class OpeningStockController extends Controller
                 'mfg_date'          => $parseDate($getCell($row, 'MFG Date')),
                 'expiry_date'       => $parseDate($getCell($row, 'Expiry Date')),
                 'quality_clearance' => $qcValue,
-                'blocked'           => in_array(strtolower($getCell($row, 'Blocked')), ['yes', '1', 'true']),
-                'hold'              => in_array(strtolower($getCell($row, 'Hold')), ['yes', '1', 'true']),
+                'blocked'           => $parseBool($getCell($row, 'Blocked')),
+                'hold'              => $parseBool($getCell($row, 'Hold')),
                 'remarks'           => $getCell($row, 'Remarks'),
             ];
         }
@@ -969,8 +999,12 @@ class OpeningStockController extends Controller
                         if (!empty($item['expiry_date']))         $updateData['expiry_date']       = $item['expiry_date'];
                         if ($item['quality_clearance'] !== null)  $updateData['quality_clearance'] = $item['quality_clearance'];
                         if (!empty($item['remarks']))             $updateData['remarks']           = $item['remarks'];
-                        if ($item['blocked'])  $updateData['block_stock'] = true;
-                        if ($item['hold'])     $updateData['hold_stock']  = true;
+                        if ($item['blocked'] !== null) {
+                            $updateData['block_stock'] = $item['blocked'];
+                        }
+                        if ($item['hold'] !== null) {
+                            $updateData['hold_stock'] = $item['hold'];
+                        }
 
                         if (!empty($updateData)) {
                             foreach ($matchingItems as $si) {
@@ -984,6 +1018,15 @@ class OpeningStockController extends Controller
 
                 // ── FULL REPLACE MODE ────────────────────────────────────────────
                 if ($importMode === 'full_replace') {
+                    // Block full_replace if any opening stock has already been dispatched
+                    $hasDispatched = StockInItem::whereHas('stockIn', function ($q) {
+                        $q->where('source_type', 'opening');
+                    })->whereColumn('balance_quantity', '<', 'total_quantity')->exists();
+
+                    if ($hasDispatched) {
+                        throw new \Exception('Cannot use Full Replace mode because some existing opening stock has already been dispatched. Use Append or Update Only mode instead.');
+                    }
+
                     // Delete all existing opening stock records first
                     $oldItems = StockInItem::whereHas('stockIn', function ($q) {
                         $q->where('source_type', 'opening');
@@ -1141,9 +1184,9 @@ class OpeningStockController extends Controller
                                 'pallets_used'       => $split['pallets'] > 0 ? $split['pallets'] : null,
                                 'pallet_start'       => $split['pallet_start'] ?? null,
                                 'last_pallet_vacant' => $lastVacant,
-                                'sound_stock'        => !$item['blocked'] && !$item['hold'],
-                                'block_stock'        => $item['blocked'],
-                                'hold_stock'         => $item['hold'],
+                                'sound_stock'        => !((bool) $item['blocked']) && !((bool) $item['hold']),
+                                'block_stock'        => (bool) $item['blocked'],
+                                'hold_stock'         => (bool) $item['hold'],
                                 'quality_clearance'  => $item['quality_clearance'] ?? 'pending',
                                 'remarks'            => $item['remarks'] ?: null,
                             ]);
@@ -1151,6 +1194,10 @@ class OpeningStockController extends Controller
                     }
 
                     $imported++;
+                }
+
+                if ($importMode === 'full_replace' && $imported === 0) {
+                    throw new \Exception('Full Replace aborted: 0 rows could be imported (e.g. insufficient warehouse capacity). Existing opening stock was preserved.');
                 }
             });
 

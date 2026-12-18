@@ -248,13 +248,27 @@ class ProductController extends Controller
         $skipped = 0;
         $errors = [];
 
-        // Cache lookups: name => id
-        $catMap = \App\Models\ProductCategory::pluck('id', 'name')->toArray();
-        $grpMap = \App\Models\ProductGroup::pluck('id', 'name')->toArray();
-        $uomMap = \App\Models\Uom::pluck('id', 'name')->toArray();
-        $pkMap  = \App\Models\PackingType::pluck('id', 'name')->toArray();
+        // Cache lookups: lowercase name => id (case-insensitive matching)
+        $catMap = [];
+        foreach (\App\Models\ProductCategory::all(['id', 'name']) as $r) {
+            $catMap[strtolower(trim($r->name))] = $r->id;
+        }
+        $grpMap = [];
+        foreach (\App\Models\ProductGroup::all(['id', 'name']) as $r) {
+            $grpMap[strtolower(trim($r->name))] = $r->id;
+        }
+        $uomMap = [];
+        foreach (\App\Models\Uom::all(['id', 'name']) as $r) {
+            $uomMap[strtolower(trim($r->name))] = $r->id;
+        }
+        $pkMap = [];
+        foreach (\App\Models\PackingType::all(['id', 'name']) as $r) {
+            $pkMap[strtolower(trim($r->name))] = $r->id;
+        }
 
-        $existingCodes = Product::pluck('item_code')->toArray();
+        $existingCodes = Product::pluck('item_code')
+            ->map(fn ($c) => strtolower(trim((string) $c)))
+            ->toArray();
 
         $rowNum = 1;
         while (($row = fgetcsv($handle)) !== false) {
@@ -286,19 +300,26 @@ class ProductController extends Controller
             if (empty($itemCode))          $rowErrors[] = 'Missing Item Code';
             if (empty($name))              $rowErrors[] = 'Missing Name';
 
-            if (!empty($itemCode) && in_array($itemCode, $existingCodes)) {
+            if (!empty($itemCode) && in_array(strtolower(trim($itemCode)), $existingCodes, true)) {
                 $rowErrors[] = "Item Code '{$itemCode}' already exists";
             }
 
-            $catId = $catMap[$categoryName] ?? null;
-            $grpId = $grpMap[$groupName] ?? null;
-            $uomId = $uomMap[$uomName] ?? null;
-            $pkId  = $pkMap[$packingName] ?? null;
+            $catId = $catMap[strtolower(trim($categoryName))] ?? null;
+            $grpId = $grpMap[strtolower(trim($groupName))] ?? null;
+            $uomId = $uomMap[strtolower(trim($uomName))] ?? null;
+            $pkId  = $pkMap[strtolower(trim($packingName))] ?? null;
 
             if (!$catId) $rowErrors[] = "Category '{$categoryName}' not found";
             if (!$grpId) $rowErrors[] = "Group '{$groupName}' not found";
             if (!$uomId) $rowErrors[] = "UOM '{$uomName}' not found";
             if (!$pkId)  $rowErrors[] = "Packing Type '{$packingName}' not found";
+
+            if ($packSize !== '' && (!is_numeric($packSize) || (float) $packSize <= 0)) {
+                $rowErrors[] = "Invalid Pack Size '{$packSize}' (must be > 0)";
+            }
+            if ($cartonsPerPallet !== '' && (!is_numeric($cartonsPerPallet) || (int) $cartonsPerPallet < 1)) {
+                $rowErrors[] = "Invalid Cartons Per Pallet '{$cartonsPerPallet}' (must be >= 1)";
+            }
 
             if (!empty($rowErrors)) {
                 $errors[] = "Row {$rowNum}: " . implode('; ', $rowErrors);
@@ -308,16 +329,17 @@ class ProductController extends Controller
 
             try {
                 Product::create([
-                    'item_code'         => $itemCode,
-                    'name'              => $name,
+                    'item_code'           => $itemCode,
+                    'name'                => $name,
                     'product_category_id' => $catId,
                     'product_group_id'    => $grpId,
-                    'uom_id'            => $uomId,
-                    'packing_type_id'   => $pkId,
-                    'pack_size'         => is_numeric($packSize) && (float) $packSize > 0 ? (float) $packSize : 1.0,
-                    'cartons_per_pallet' => is_numeric($cartonsPerPallet) ? (int) $cartonsPerPallet : null,
-                    'status'            => strtolower($statusStr) === 'active' ? 1 : 0,
+                    'uom_id'              => $uomId,
+                    'packing_type_id'     => $pkId,
+                    'pack_size'           => $packSize !== '' ? (float) $packSize : 1.0,
+                    'cartons_per_pallet'  => $cartonsPerPallet !== '' ? (int) $cartonsPerPallet : null,
+                    'status'              => strtolower($statusStr) === 'active' ? 1 : 0,
                 ]);
+                $existingCodes[] = strtolower(trim($itemCode));
                 $imported++;
             } catch (\Exception $e) {
                 $errors[] = "Row {$rowNum}: " . $e->getMessage();
@@ -342,6 +364,6 @@ class ProductController extends Controller
         }
 
         return redirect()->route('product.index')
-            ->with('success', $message);
+            ->with($imported > 0 ? 'success' : 'error', $message);
     }
 }

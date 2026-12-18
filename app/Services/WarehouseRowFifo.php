@@ -43,10 +43,8 @@ class WarehouseRowFifo
         $items = $query->get();
 
         $result = [];
-        foreach ($items as $item) {
-            $rowId = $item->warehouse_row_id;
-            $activeCount = count($item->getPalletBalances());
-            $result[$rowId] = ($result[$rowId] ?? 0) + $activeCount;
+        foreach ($items->groupBy('warehouse_row_id') as $rowId => $rowItems) {
+            $result[$rowId] = count(StockInItem::buildOccupiedPallets($rowItems));
         }
         return $result;
     }
@@ -107,9 +105,7 @@ class WarehouseRowFifo
         } else {
             $query = StockInItem::with('product')
                 ->where('warehouse_row_id', $rowId)
-                ->where('balance_quantity', '>', 0)
-                ->whereNotNull('pallet_start')
-                ->where('pallets_used', '>', 0);
+                ->where('balance_quantity', '>', 0);
 
             if ($ignoreStockInId) {
                 $query->where('stock_in_id', '!=', $ignoreStockInId);
@@ -126,14 +122,8 @@ class WarehouseRowFifo
             $occupied = $simulatedOccupied[$rowId];
         }
 
-        foreach ($items as $item) {
-            $start = (int) $item->pallet_start;
-            $palletBalances = $item->getPalletBalances();
-            foreach ($palletBalances as $offset => $balance) {
-                if ($balance > 0.0001) {
-                    $occupied[$start + (int)$offset] = true;
-                }
-            }
+        foreach (array_keys(StockInItem::buildOccupiedPallets($items)) as $palletNum) {
+            $occupied[(int) $palletNum] = true;
         }
 
         $blocks = [];
@@ -246,8 +236,7 @@ class WarehouseRowFifo
             $itemsQuery = StockInItem::with('product')
                 ->where('warehouse_id', $wh->id)
                 ->where('balance_quantity', '>', 0)
-                ->whereNotNull('pallet_start')
-                ->where('pallets_used', '>', 0);
+                ->whereNotNull('warehouse_row_id');
 
             if ($ignoreStockInId) {
                 $itemsQuery->where('stock_in_id', '!=', $ignoreStockInId);

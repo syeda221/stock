@@ -37,7 +37,7 @@ class DashboardController extends Controller
         })->count();
         $inboundTotal = StockInItem::whereHas('stockIn', function ($q) {
             $q->where('source_type', 'inbound');
-        })->sum('units_received') ?? 0;
+        })->sum('total_quantity') ?? 0;
         
         // Outbound tracking
         $outboundCount = StockOut::count();
@@ -123,8 +123,9 @@ class DashboardController extends Controller
             ->take(5)
             ->get();
 
-        // Warehouse capacity overview
-        $warehouseCapacity = Warehouse::withCount('rows')
+        // Warehouse capacity overview (active warehouses, matching Warehouse Capacity report)
+        $warehouseCapacity = Warehouse::where('status', 1)
+            ->with('rows')
             ->get()
             ->map(function ($w) {
                 $used = \App\Models\StockInItem::countOccupiedPallets(
@@ -133,12 +134,14 @@ class DashboardController extends Controller
                         ->where('balance_quantity', '>', 0)
                         ->get()
                 );
-                $total = $w->rows->sum('pallet_capacity');
+                $total = $w->capacity_mode === 'manual'
+                    ? (int) ($w->manual_capacity ?? 0)
+                    : (int) $w->rows->sum('pallet_capacity');
                 return [
                     'name' => $w->name,
                     'used' => (int) $used,
-                    'total' => (int) ($total ?: 100),
-                    'pct' => $total > 0 ? round(min(($used / $total) * 100, 100)) : 0,
+                    'total' => $total,
+                    'pct' => $total > 0 ? round(($used / $total) * 100) : 0,
                 ];
             })
             ->sortByDesc('pct')

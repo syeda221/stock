@@ -1366,6 +1366,7 @@ class InboundController extends Controller
                         $item->stockIn?->vehicle_out_time ?? '',
                         $item->stockIn?->shipment_type ?? '',
                         $item->quality_clearance ?? '',
+                        $item->qc_remarks ?? '',
                         $item->block_stock ? 'Yes' : 'No',
                         $item->hold_stock ? 'Yes' : 'No',
                         $item->remarks ?? '',
@@ -1550,11 +1551,23 @@ class InboundController extends Controller
             }
             if (preg_match('/^(\d{1,2})[.](\d{1,2})[.](\d{2,4})$/', $val, $m)) {
                 $y = strlen($m[3]) === 2 ? '20' . $m[3] : $m[3];
-                return "{$y}-{$m[2]}-{$m[1]}";
+                $d = str_pad($m[1], 2, '0', STR_PAD_LEFT);
+                $mo = str_pad($m[2], 2, '0', STR_PAD_LEFT);
+                return checkdate((int) $mo, (int) $d, (int) $y) ? "{$y}-{$mo}-{$d}" : null;
             }
             if (preg_match('#^(\d{1,2})/(\d{1,2})/(\d{2,4})$#', $val, $m)) {
                 $y = strlen($m[3]) === 2 ? '20' . $m[3] : $m[3];
-                return "{$y}-{$m[1]}-{$m[2]}";
+                $p1 = (int) $m[1];
+                $p2 = (int) $m[2];
+                // Default dd/mm/yyyy; fall back to mm/dd/yyyy only if second part > 12
+                if ($p2 > 12 && $p1 <= 12) {
+                    $mo = str_pad((string) $p1, 2, '0', STR_PAD_LEFT);
+                    $d = str_pad((string) $p2, 2, '0', STR_PAD_LEFT);
+                } else {
+                    $d = str_pad((string) $p1, 2, '0', STR_PAD_LEFT);
+                    $mo = str_pad((string) $p2, 2, '0', STR_PAD_LEFT);
+                }
+                return checkdate((int) $mo, (int) $d, (int) $y) ? "{$y}-{$mo}-{$d}" : null;
             }
             $ts = strtotime($val);
             return $ts ? date('Y-m-d', $ts) : null;
@@ -1566,19 +1579,42 @@ class InboundController extends Controller
             if (preg_match('/^\d{4}-\d{2}-\d{2}/', $val)) {
                 return strlen($val) <= 10 ? $val : date('Y-m-d H:i:s', strtotime($val));
             }
-            if (preg_match('/^(\d{1,2})[.](\d{1,2})[.](\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/', $val, $m)) {
+            if (preg_match('/^(\d{1,2})[.](\d{1,2})[.](\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i', $val, $m)) {
                 $y = strlen($m[3]) === 2 ? '20' . $m[3] : $m[3];
-                $h = isset($m[4]) ? str_pad($m[4], 2, '0', STR_PAD_LEFT) : '00';
-                $i = isset($m[5]) ? str_pad($m[5], 2, '0', STR_PAD_LEFT) : '00';
-                $s = isset($m[6]) ? str_pad($m[6], 2, '0', STR_PAD_LEFT) : '00';
-                return "{$y}-{$m[2]}-{$m[1]} {$h}:{$i}:{$s}";
+                $d = str_pad($m[1], 2, '0', STR_PAD_LEFT);
+                $mo = str_pad($m[2], 2, '0', STR_PAD_LEFT);
+                $h = isset($m[4]) ? (int) $m[4] : 0;
+                if (!empty($m[7])) {
+                    $ampm = strtoupper($m[7]);
+                    if ($ampm === 'PM' && $h < 12) $h += 12;
+                    if ($ampm === 'AM' && $h === 12) $h = 0;
+                }
+                $hh = str_pad((string) $h, 2, '0', STR_PAD_LEFT);
+                $ii = isset($m[5]) ? str_pad($m[5], 2, '0', STR_PAD_LEFT) : '00';
+                $ss = isset($m[6]) ? str_pad($m[6], 2, '0', STR_PAD_LEFT) : '00';
+                return checkdate((int) $mo, (int) $d, (int) $y) ? "{$y}-{$mo}-{$d} {$hh}:{$ii}:{$ss}" : null;
             }
-            if (preg_match('#^(\d{1,2})/(\d{1,2})/(\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$#', $val, $m)) {
+            if (preg_match('#^(\d{1,2})/(\d{1,2})/(\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$#i', $val, $m)) {
                 $y = strlen($m[3]) === 2 ? '20' . $m[3] : $m[3];
-                $h = isset($m[4]) ? str_pad($m[4], 2, '0', STR_PAD_LEFT) : '00';
-                $i = isset($m[5]) ? str_pad($m[5], 2, '0', STR_PAD_LEFT) : '00';
-                $s = isset($m[6]) ? str_pad($m[6], 2, '0', STR_PAD_LEFT) : '00';
-                return "{$y}-{$m[1]}-{$m[2]} {$h}:{$i}:{$s}";
+                $p1 = (int) $m[1];
+                $p2 = (int) $m[2];
+                if ($p2 > 12 && $p1 <= 12) {
+                    $mo = str_pad((string) $p1, 2, '0', STR_PAD_LEFT);
+                    $d = str_pad((string) $p2, 2, '0', STR_PAD_LEFT);
+                } else {
+                    $d = str_pad((string) $p1, 2, '0', STR_PAD_LEFT);
+                    $mo = str_pad((string) $p2, 2, '0', STR_PAD_LEFT);
+                }
+                $h = isset($m[4]) ? (int) $m[4] : 0;
+                if (!empty($m[7])) {
+                    $ampm = strtoupper($m[7]);
+                    if ($ampm === 'PM' && $h < 12) $h += 12;
+                    if ($ampm === 'AM' && $h === 12) $h = 0;
+                }
+                $hh = str_pad((string) $h, 2, '0', STR_PAD_LEFT);
+                $ii = isset($m[5]) ? str_pad($m[5], 2, '0', STR_PAD_LEFT) : '00';
+                $ss = isset($m[6]) ? str_pad($m[6], 2, '0', STR_PAD_LEFT) : '00';
+                return checkdate((int) $mo, (int) $d, (int) $y) ? "{$y}-{$mo}-{$d} {$hh}:{$ii}:{$ss}" : null;
             }
             $ts = strtotime($val);
             return $ts ? date('Y-m-d H:i:s', $ts) : null;
@@ -1594,7 +1630,7 @@ class InboundController extends Controller
             $rowErrors = [];
 
             if (empty($itemCode)) $rowErrors[] = 'Missing Item Code';
-            if (empty($units) || !is_numeric($units)) $rowErrors[] = 'Invalid Units Received';
+            if (empty($units) || !is_numeric($units) || (float) $units <= 0) $rowErrors[] = 'Invalid Units Received (must be > 0)';
 
             $product = null;
             if (!empty($itemCode)) {

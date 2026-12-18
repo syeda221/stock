@@ -210,10 +210,11 @@ class StockTransferController extends Controller
             ->orderBy('name')
             ->get();
 
-        // Get occupied pallet positions per row
-        $occupiedByRow = StockInItem::where('balance_quantity', '>', 0)
+        // Get occupied pallet positions per row using unified live pallet balances
+        $occupiedByRow = StockInItem::with('product')
+            ->where('balance_quantity', '>', 0)
+            ->whereNotNull('warehouse_row_id')
             ->whereNotIn('id', $excludeBatchIds ?: [0])
-            ->select('warehouse_row_id', 'pallet_start', 'pallets_used')
             ->get()
             ->groupBy('warehouse_row_id');
 
@@ -224,14 +225,12 @@ class StockTransferController extends Controller
                 $rowCap = (int)($row->pallet_capacity ?? 0);
                 if ($rowCap <= 0) continue;
 
-                // Build occupied pallet set for this row
+                // Build occupied pallet set for this row (respects drained/dispatched pallets)
                 $occupied = [];
                 $rowItems = $occupiedByRow->get($row->id, collect());
-                foreach ($rowItems as $it) {
-                    $start = max(1, (int)$it->pallet_start);
-                    $end   = $start + max(1, (int)$it->pallets_used) - 1;
-                    for ($p = $start; $p <= min($end, $rowCap); $p++) {
-                        $occupied[$p] = true;
+                foreach (array_keys(StockInItem::buildOccupiedPallets($rowItems)) as $p) {
+                    if ($p >= 1 && $p <= $rowCap) {
+                        $occupied[(int) $p] = true;
                     }
                 }
 

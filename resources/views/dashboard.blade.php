@@ -69,7 +69,7 @@
                             <div>
                                 <p class="text-muted mb-1" style="font-size: 11px; letter-spacing: 0.8px; font-weight: 600;">INBOUND</p>
                                 <h3 class="fw-bold mb-0" style="color: #2563eb;">{{ $inboundCount }}</h3>
-                                <small class="text-muted">{{ $inboundItems }} items &bull; {{ $inboundTotal ?? 0 }} units</small>
+                                <small class="text-muted">{{ $inboundItems }} items &bull; {{ number_format($inboundTotal ?? 0, 2) }} qty</small>
                             </div>
                             <div style="width: 52px; height: 52px; background: linear-gradient(135deg, #dbeafe, #bfdbfe); border-radius: 14px; display: flex; align-items: center; justify-content: center;">
                                 <i class="bi bi-box-arrow-in-down" style="font-size: 24px; color: #2563eb;"></i>
@@ -85,7 +85,7 @@
                             <div>
                                 <p class="text-muted mb-1" style="font-size: 11px; letter-spacing: 0.8px; font-weight: 600;">OUTBOUND</p>
                                 <h3 class="fw-bold mb-0" style="color: #dc2626;">{{ $outboundCount }}</h3>
-                                <small class="text-muted">{{ $outboundItems }} items &bull; {{ $outboundTotal ?? 0 }} units</small>
+                                <small class="text-muted">{{ $outboundItems }} items &bull; {{ number_format($outboundTotal ?? 0, 2) }} qty</small>
                             </div>
                             <div style="width: 52px; height: 52px; background: linear-gradient(135deg, #fee2e2, #fecaca); border-radius: 14px; display: flex; align-items: center; justify-content: center;">
                                 <i class="bi bi-box-arrow-up" style="font-size: 24px; color: #dc2626;"></i>
@@ -101,7 +101,7 @@
                             <div>
                                 <p class="text-muted mb-1" style="font-size: 11px; letter-spacing: 0.8px; font-weight: 600;">TOTAL</p>
                                 <h3 class="fw-bold mb-0" style="color: #16a34a;">{{ $totalTransactions }}</h3>
-                                <small class="text-muted">{{ $totalItems }} items &bull; {{ $totalQty }} units</small>
+                                <small class="text-muted">{{ $totalItems }} items &bull; {{ number_format($totalQty ?? 0, 2) }} balance qty</small>
                             </div>
                             <div style="width: 52px; height: 52px; background: linear-gradient(135deg, #dcfce7, #bbf7d0); border-radius: 14px; display: flex; align-items: center; justify-content: center;">
                                 <i class="bi bi-bar-chart-fill" style="font-size: 24px; color: #16a34a;"></i>

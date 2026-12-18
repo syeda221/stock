@@ -51,6 +51,9 @@
                     <div class="text-start">
                         <h6 class="text-white-50 mb-1" style="font-size: 0.75rem;">Total Inbound</h6>
                         <h5 class="mb-0 fw-bold">{{ number_format($summary['total_inbound_qty'], 2) }}</h5>
+                        <small class="text-white-75 d-block mt-1" style="font-size: 0.72rem; opacity: 0.9;">
+                            Receiving Units: <strong>{{ rtrim(rtrim(number_format($summary['total_inbound_units'] ?? 0, 2), '0'), '.') }}</strong>
+                        </small>
                     </div>
                     <i class="bi bi-arrow-down-circle fs-3 opacity-50"></i>
                 </div>
@@ -64,6 +67,9 @@
                     <div class="text-start">
                         <h6 class="text-white-50 mb-1" style="font-size: 0.75rem;">Total Outbound</h6>
                         <h5 class="mb-0 fw-bold">{{ number_format($summary['total_outbound_qty'], 2) }}</h5>
+                        <small class="text-white-75 d-block mt-1" style="font-size: 0.72rem; opacity: 0.9;">
+                            Outbound Units: <strong>{{ rtrim(rtrim(number_format($summary['total_outbound_units'] ?? 0, 2), '0'), '.') }}</strong>
+                        </small>
                     </div>
                     <i class="bi bi-arrow-up-circle fs-3 opacity-50"></i>
                 </div>
@@ -77,6 +83,9 @@
                     <div class="text-start">
                         <h6 class="text-white-50 mb-1" style="font-size: 0.75rem;">Current Balance</h6>
                         <h5 class="mb-0 fw-bold">{{ number_format($summary['total_balance'], 2) }}</h5>
+                        <small class="text-white-75 d-block mt-1" style="font-size: 0.72rem; opacity: 0.9;">
+                            Current Units: <strong>{{ rtrim(rtrim(number_format($summary['total_balance_units'] ?? 0, 2), '0'), '.') }}</strong>
+                        </small>
                     </div>
                     <i class="bi bi-check-circle fs-3 opacity-50"></i>
                 </div>

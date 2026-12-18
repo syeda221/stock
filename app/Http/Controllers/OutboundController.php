@@ -1273,7 +1273,7 @@ class OutboundController extends Controller
             $rowErrors = [];
 
             if (empty($itemCode)) $rowErrors[] = 'Missing Item Code';
-            if (empty($units) || !is_numeric($units)) $rowErrors[] = 'Invalid Units Dispatched';
+            if (empty($units) || !is_numeric($units) || (float) $units <= 0) $rowErrors[] = 'Invalid Units Dispatched (must be > 0)';
 
             $product = null;
             if (!empty($itemCode)) {
@@ -1401,6 +1401,54 @@ class OutboundController extends Controller
                         continue;
                     }
 
+                    // Pre-check total available units BEFORE deducting so insufficient stock never commits partial deductions
+                    $totalAvailableUnits = 0;
+                    foreach ($batches as $b) {
+                        $p = (float) $b->pack_size_snapshot;
+                        if ($p > 0) {
+                            $totalAvailableUnits += floor($b->balance_quantity / $p);
+                        }
+                    }
+                    if ($totalAvailableUnits < $units) {
+                        $short = $units - $totalAvailableUnits;
+                        $errors[] = "Insufficient stock for '{$product->name}'. Available: {$totalAvailableUnits}, Requested: {$units} (need {$short} more units).";
+                        $skipped++;
+                        continue;
+                    }
+
+                    $parseDateTime = function ($val) {
+                        if (empty($val)) return null;
+                        $val = trim((string) $val);
+                        if (preg_match('/^\d{4}-\d{2}-\d{2}/', $val)) {
+                            $ts = strtotime($val);
+                            return $ts ? date('Y-m-d H:i:s', $ts) : null;
+                        }
+                        if (preg_match('/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i', $val, $m)) {
+                            $y = strlen($m[3]) === 2 ? '20' . $m[3] : $m[3];
+                            $p1 = (int) $m[1];
+                            $p2 = (int) $m[2];
+                            if ($p2 > 12 && $p1 <= 12) {
+                                $mo = str_pad((string) $p1, 2, '0', STR_PAD_LEFT);
+                                $d = str_pad((string) $p2, 2, '0', STR_PAD_LEFT);
+                            } else {
+                                $d = str_pad((string) $p1, 2, '0', STR_PAD_LEFT);
+                                $mo = str_pad((string) $p2, 2, '0', STR_PAD_LEFT);
+                            }
+                            $h = isset($m[4]) ? (int) $m[4] : 0;
+                            if (!empty($m[7])) {
+                                $ampm = strtoupper($m[7]);
+                                if ($ampm === 'PM' && $h < 12) $h += 12;
+                                if ($ampm === 'AM' && $h === 12) $h = 0;
+                            }
+                            $hh = str_pad((string) $h, 2, '0', STR_PAD_LEFT);
+                            $ii = isset($m[5]) ? str_pad($m[5], 2, '0', STR_PAD_LEFT) : '00';
+                            $ss = isset($m[6]) ? str_pad($m[6], 2, '0', STR_PAD_LEFT) : '00';
+                            return checkdate((int) $mo, (int) $d, (int) $y) ? "{$y}-{$mo}-{$d} {$hh}:{$ii}:{$ss}" : null;
+                        }
+                        $ts = strtotime($val);
+                        return $ts ? date('Y-m-d H:i:s', $ts) : null;
+                    };
+
                     $unitsRemaining = $units;
                     $warehouseId = null;
 
@@ -1430,8 +1478,8 @@ class OutboundController extends Controller
                                 'transporter_id'        => $transporterId,
                                 'vehicle_no'            => $rows[0]['vehicle_no'] ?? null,
                                 'driver_name'           => $rows[0]['driver_name'] ?? null,
-                                'vehicle_in_time'       => $rows[0]['vehicle_in_time'] ?: null,
-                                'vehicle_out_time'      => $rows[0]['vehicle_out_time'] ?: null,
+                                'vehicle_in_time'       => $parseDateTime($rows[0]['vehicle_in_time'] ?? null),
+                                'vehicle_out_time'      => $parseDateTime($rows[0]['vehicle_out_time'] ?? null),
                                 'warehouse_id'          => $warehouseId,
                                 'dispatched_invoice_no' => $invoiceNo,
                                 'shipment_type'         => 'manual',
