@@ -906,6 +906,7 @@ class OpeningStockController extends Controller
             else $qcValue = null; // not provided — don't overwrite
 
             $items[] = [
+                'csv_row'           => $rowNum,
                 'record_id'         => $getCell($row, 'Record ID'),
                 'product'           => $product,
                 'pack_size'         => is_numeric($getCell($row, 'Pack Size')) && (float)$getCell($row, 'Pack Size') > 0 ? (float)$getCell($row, 'Pack Size') : null,
@@ -928,10 +929,9 @@ class OpeningStockController extends Controller
 
         if (count($items) === 0) {
             $errorMsg = 'No valid rows found in CSV.';
-            if (count($errors) > 0) {
-                $errorMsg .= '<br>Details:<br>' . implode('<br>', array_slice($errors, 0, 10));
-            }
-            return back()->with('error', $errorMsg);
+            return back()
+                ->with('error', $errorMsg)
+                ->with('import_errors', $errors);
         }
 
         try {
@@ -954,7 +954,7 @@ class OpeningStockController extends Controller
                         $matchingItems = $query->get();
 
                         if ($matchingItems->isEmpty()) {
-                            $errors[] = "No existing opening stock found for '{$product->item_code}'";
+                            $errors[] = "Row {$item['csv_row']}: No existing opening stock found for '{$product->item_code}'";
                             $skipped++;
                             continue;
                         }
@@ -1067,9 +1067,11 @@ class OpeningStockController extends Controller
 
                     // --- CHECK IF WE CAN FIT IT ---
                     if ($simulatedRemainingUnits > 0) {
-                        $targetMsg = $request->warehouse_id || $item['warehouse'] ? 'Selected warehouse(s)' : 'No warehouse';
+                        $targetMsg = ($item['warehouse'] || $request->warehouse_id)
+                            ? $targets->pluck('name')->implode(', ')
+                            : 'No warehouse';
                         $palletsNeededTotal = $cartonsPerPallet > 0 ? ceil($units / $cartonsPerPallet) : 0;
-                        $errors[] = "{$targetMsg} does not have enough total space for '{$product->item_code}' ({$palletsNeededTotal} pallets needed)";
+                        $errors[] = "Row {$item['csv_row']}: {$targetMsg} does not have enough space for '{$product->item_code}' ({$units} units / {$palletsNeededTotal} pallets needed)";
                         $skipped++;
                         continue;
                     }
@@ -1155,24 +1157,22 @@ class OpeningStockController extends Controller
             if ($importMode === 'update_only') {
                 $message = "Updated batch info for {$imported} product(s).";
                 if ($skipped > 0) $message .= " {$skipped} row(s) not found / skipped.";
-                if ($errors) $message .= " Details: " . implode(' | ', array_slice($errors, 0, 5));
             } elseif ($importMode === 'append') {
                 $message = "Appended {$imported} product(s) to existing stock.";
                 if ($request->warehouse_id) $message .= " Warehouse: {$targetWarehouse->name}.";
                 else $message .= " Auto-assigned to warehouses with available space.";
                 if ($skipped > 0) $message .= " {$skipped} row(s) skipped.";
-                if ($errors) $message .= " Errors: " . implode(' | ', array_slice($errors, 0, 5));
             } else {
                 $message = "Imported {$imported} product(s) (Full Replace).";
                 if ($request->warehouse_id) $message .= " Warehouse: {$targetWarehouse->name}.";
                 else $message .= " Auto-assigned to warehouses with available space.";
                 if ($skipped > 0) $message .= " {$skipped} row(s) skipped.";
-                if ($errors) $message .= " Errors: " . implode(' | ', array_slice($errors, 0, 5));
             }
 
             if ($skipped > 0 || $errors) {
                 return redirect()->route('opening-stock.import')
-                    ->with('error', $message);
+                    ->with('error', $message)
+                    ->with('import_errors', $errors);
             }
 
             return redirect()->route('opening-stock.index')

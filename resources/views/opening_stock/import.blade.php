@@ -25,9 +25,19 @@
         <div class="alert alert-danger border-0 shadow-sm rounded-4 mb-3">
             <div class="d-flex align-items-start gap-2">
                 <i class="bi bi-exclamation-octagon-fill text-danger fs-5 mt-1"></i>
-                <div>
-                    <div class="fw-bold">Import Failed</div>
+                <div class="w-100">
+                    <div class="fw-bold">Import Issue</div>
                     <div>{!! session('error') !!}</div>
+                    @if(session('import_errors') && count(session('import_errors')) > 0)
+                        <div class="mt-2 pt-2 border-top border-danger border-opacity-25">
+                            <div class="fw-semibold small mb-1">All Skipped / Error Rows ({{ count(session('import_errors')) }}):</div>
+                            <ul class="mb-0 ps-3 small" style="max-height: 300px; overflow-y: auto;">
+                                @foreach(session('import_errors') as $err)
+                                    <li>{{ $err }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
                 </div>
             </div>
         </div>
@@ -218,13 +228,30 @@ document.addEventListener('DOMContentLoaded', function () {
     @endif
 
     @if(session('error'))
-        Swal.fire({
-            icon: 'error',
-            title: 'Import Issue',
-            html: `{!! addslashes(session('error')) !!}`,
-            confirmButtonColor: '#dc3545',
-            confirmButtonText: 'OK',
-        });
+        (function() {
+            const importErrors = @json(session('import_errors', []));
+            let errorHtml = '<div class="text-start">' + @json(session('error'));
+            if (importErrors.length > 0) {
+                errorHtml += '<div class="mt-2 fw-semibold small">All Skipped / Error Rows (' + importErrors.length + '):</div>';
+                errorHtml += '<ul class="mt-1 mb-0 ps-3 small" style="max-height: 260px; overflow-y: auto;">';
+                importErrors.forEach(function(e) {
+                    const div = document.createElement('div');
+                    div.textContent = e;
+                    errorHtml += '<li>' + div.innerHTML + '</li>';
+                });
+                errorHtml += '</ul>';
+            }
+            errorHtml += '</div>';
+
+            Swal.fire({
+                icon: 'error',
+                title: 'Import Issue',
+                html: errorHtml,
+                width: importErrors.length > 0 ? '42rem' : undefined,
+                confirmButtonColor: '#dc3545',
+                confirmButtonText: 'OK',
+            });
+        })();
     @endif
 });
 </script>
