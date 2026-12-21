@@ -88,7 +88,6 @@ class RolesAndPermissionsSeeder extends Seeder
         $warehouseStaff->syncPermissions([
             'dashboard-view',
             'inbound-list', 'inbound-create',
-            'stock-transfer-list', 'stock-transfer-create',
             'product-list', 'warehouse-list'
         ]);
 
@@ -134,12 +133,7 @@ class RolesAndPermissionsSeeder extends Seeder
 
         $admin->syncRoles(['Super Admin']);
 
-        // Ensure all other existing users have a role assigned
-        $users = User::all();
-        foreach ($users as $user) {
-            if ($user->roles->isEmpty()) {
-                $user->assignRole('Super Admin');
-            }
-        }
+        // Do NOT auto-assign Super Admin to role-less users — that gives them full access.
+        // Users without any role simply have no permissions until a role is assigned.
     }
 }

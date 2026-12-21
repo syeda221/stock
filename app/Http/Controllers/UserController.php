@@ -45,6 +45,8 @@ class UserController extends Controller
             $user->assignRole($request->roles);
         }
 
+        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
+
         return redirect()->route('users.index')->with('success', 'User created successfully.');
     }
 
@@ -78,6 +80,8 @@ class UserController extends Controller
 
         $user->update($data);
         $user->syncRoles($request->roles ?? []);
+
+        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
 
         return redirect()->route('users.index')->with('success', 'User updated successfully.');
     }

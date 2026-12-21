@@ -132,6 +132,30 @@ class PermissionsEnforcementTest extends TestCase
         $this->actingAs($admin)->get(route('roles.create'))->assertOk();
     }
 
+    public function test_stock_transfer_routes_require_valid_permission(): void
+    {
+        $noAccess = $this->makeUserWithPermissions([]);
+
+        $this->actingAs($noAccess)->get(route('stock-transfers.index'))->assertForbidden();
+        $this->actingAs($noAccess)->get(route('stock-transfers.log'))->assertForbidden();
+        $this->actingAs($noAccess)->get(route('stock-transfers.available-spaces'))->assertForbidden();
+        $this->actingAs($noAccess)->post(route('stock-transfers.store'))->assertForbidden();
+        $this->actingAs($noAccess)->post(route('stock-transfers.store-multi'))->assertForbidden();
+
+        $listOnly = $this->makeUserWithPermissions(['stock-transfer-list']);
+
+        $this->actingAs($listOnly)
+            ->get(route('stock-transfers.index'))
+            ->assertOk()
+            ->assertSee('view-only access')
+            ->assertDontSee('Confirm &amp; Transfer', false);
+
+        $this->actingAs($listOnly)->get(route('stock-transfers.log'))->assertOk();
+        $this->actingAs($listOnly)->get(route('stock-transfers.available-spaces'))->assertOk();
+        $this->actingAs($listOnly)->post(route('stock-transfers.store'))->assertForbidden();
+        $this->actingAs($listOnly)->post(route('stock-transfers.store-multi'))->assertForbidden();
+    }
+
     public function test_role_permission_grouping_categorizes_all_permissions_cleanly(): void
     {
         $admin = User::where('email', 'admin@admin.com')->firstOrFail();

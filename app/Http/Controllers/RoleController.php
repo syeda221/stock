@@ -74,6 +74,9 @@ class RoleController extends Controller
         }
 
         $role->delete();
+
+        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
+
         return redirect()->route('roles.index')->with('success', 'Role deleted successfully.');
     }
 

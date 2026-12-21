@@ -13,6 +13,22 @@ use Illuminate\Support\Facades\Auth;
 
 class StockTransferController extends Controller
 {
+    /**
+     * Permission guards (defense-in-depth in addition to route middleware).
+     * This keeps access blocked even if the server has stale/cached routes.
+     */
+    private function canViewTransfers(): bool
+    {
+        $user = Auth::user();
+        return $user && ($user->can('stock-transfer-list') || $user->can('stock-transfer-create'));
+    }
+
+    private function canCreateTransfers(): bool
+    {
+        $user = Auth::user();
+        return $user && $user->can('stock-transfer-create');
+    }
+
     private function formatLocationPalletDisplay($warehouse, $warehouseRow, $palletStart, $palletsCount = 1)
     {
         $whName = $warehouse->name ?? 'WH';
@@ -67,6 +83,8 @@ class StockTransferController extends Controller
      */
     public function index(Request $request)
     {
+        abort_unless($this->canViewTransfers(), 403);
+
         $products   = Product::with('category')->orderBy('name', 'asc')->get();
         $warehouses = Warehouse::where('status', 1)->with('rows')->orderBy('name', 'asc')->get();
         return view('transfers.index', compact('products', 'warehouses'));
@@ -77,6 +95,8 @@ class StockTransferController extends Controller
      */
     public function log(Request $request)
     {
+        abort_unless($this->canViewTransfers(), 403);
+
         $products = Product::orderBy('name')->get();
         $query    = StockTransfer::with(['product', 'fromWarehouse', 'toWarehouse', 'user']);
 
@@ -102,6 +122,8 @@ class StockTransferController extends Controller
      */
     public function getProductLocations(Product $product)
     {
+        abort_unless($this->canViewTransfers(), 403);
+
         $batches = StockInItem::with(['warehouse', 'warehouseRow', 'stockIn', 'product'])
             ->where('product_id', $product->id)
             ->where('balance_quantity', '>', 0)
@@ -195,6 +217,8 @@ class StockTransferController extends Controller
      */
     public function getAvailableSpaces(Request $request)
     {
+        abort_unless($this->canViewTransfers(), 403);
+
         $totalUnitsNeeded = max(0.001, (float)$request->units);
         $productId        = (int)$request->product_id;
         $excludeBatchIds  = array_filter(explode(',', $request->exclude_batch_ids ?? ''));
@@ -297,6 +321,8 @@ class StockTransferController extends Controller
      */
     public function store(Request $request)
     {
+        abort_unless($this->canCreateTransfers(), 403);
+
         $request->validate([
             'product_id'         => 'required|exists:products,id',
             'stock_in_item_id'   => 'required|exists:stock_in_items,id',
@@ -428,6 +454,8 @@ class StockTransferController extends Controller
      */
     public function storeMulti(Request $request)
     {
+        abort_unless($this->canCreateTransfers(), 403);
+
         $request->validate([
             'product_id'         => 'required|exists:products,id',
             'to_warehouse_id'    => 'required|exists:warehouses,id',
