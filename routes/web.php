@@ -172,6 +172,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/inbound/{stockIn}/print', [InboundController::class, 'print'])->name('inbound.print')->middleware('permission:inbound-print');
     Route::get('/inbound/{stockIn}/edit', [InboundController::class, 'edit'])->name('inbound.edit')->middleware('permission:inbound-edit');
     Route::put('/inbound/{stockIn}', [InboundController::class, 'update'])->name('inbound.update')->middleware('permission:inbound-edit');
+    Route::delete('/inbound/{stockIn}', [InboundController::class, 'destroy'])->name('inbound.destroy')->middleware('permission:inbound-delete');
     Route::get('/inbound/{stockIn}/gate-pass-export', [InboundController::class, 'gatePassExport'])->name('inbound.gate-pass-export')->middleware('permission:inbound-list|inbound-print|inbound-invoice');
     Route::get('/inbound/{stockIn}/items', [InboundController::class, 'getItems'])->name('inbound.items')->middleware('permission:inbound-list');
     Route::post('/stock-items/{item}/split-batch', [InboundController::class, 'splitBatch'])->name('inbound.splitBatch')->middleware('permission:inbound-edit');

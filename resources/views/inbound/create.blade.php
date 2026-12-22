@@ -1460,5 +1460,40 @@ document.getElementById('clearManualPalletBtn').addEventListener('click', functi
 });
 
 });
+
+// Move to next field on Enter instead of submitting the form
+(function () {
+    const form = document.getElementById('inboundForm');
+    if (!form) return;
+
+    form.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        const target = e.target;
+        if (!target) return;
+
+        // Allow buttons to be clicked with Enter
+        if (target.tagName === 'BUTTON' || target.type === 'submit') return;
+
+        // Allow newlines in textarea only with Shift+Enter
+        if (target.tagName === 'TEXTAREA' && e.shiftKey) return;
+
+        e.preventDefault();
+
+        const selector = 'input:not([type="hidden"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]):not([readonly])';
+        const fields = Array.from(form.querySelectorAll(selector)).filter(el => {
+            if (el.tabIndex === -1) return false;
+            return el.offsetParent !== null;
+        });
+
+        const idx = fields.indexOf(target);
+        if (idx !== -1 && idx + 1 < fields.length) {
+            const next = fields[idx + 1];
+            next.focus();
+            if (next.select && (next.tagName === 'INPUT' && next.type !== 'checkbox' && next.type !== 'radio')) {
+                try { next.select(); } catch (_) {}
+            }
+        }
+    });
+})();
 </script>
 @endpush

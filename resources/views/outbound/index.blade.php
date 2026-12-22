@@ -307,6 +307,19 @@
                                     <i class="bi bi-pencil"></i> Edit
                                 </a>
                                 @endcan
+                                @can('outbound-delete')
+                                <form action="{{ route('outbound.destroy', $tx->id) }}" method="POST" class="d-inline"
+                                      onsubmit="return confirm('Are you sure you want to delete this outbound dispatch and restore stock?');">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit"
+                                            class="btn btn-sm btn-danger text-white fw-bold d-inline-flex align-items-center gap-1 shadow-sm"
+                                            style="font-size:11px; padding:4px 12px; border-radius:20px; border:none; background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);"
+                                            title="Delete Entry">
+                                        <i class="bi bi-trash"></i> Delete
+                                    </button>
+                                </form>
+                                @endcan
 
                                 @can('outbound-invoice')
                                 <a href="{{ route('outbound.invoice', $tx->id) }}"

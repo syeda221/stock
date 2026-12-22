@@ -2095,4 +2095,26 @@ class InboundController extends Controller
             return response()->json(['error' => $e->getMessage()], 500);
         }
     }
+
+    public function destroy(StockIn $stockIn)
+    {
+        try {
+            DB::transaction(function () use ($stockIn) {
+                $itemIds = $stockIn->items()->pluck('id');
+                $hasOutbound = \App\Models\StockOutItem::whereIn('stock_in_item_id', $itemIds)->exists();
+                if ($hasOutbound) {
+                    throw new \Exception('Cannot delete this inbound entry because some of its stock has already been dispatched.');
+                }
+
+                $stockIn->items()->delete();
+                $stockIn->delete();
+            });
+
+            return redirect()
+                ->route('inbound.index')
+                ->with('success', 'Inbound entry deleted successfully.');
+        } catch (\Exception $e) {
+            return back()->with('error', 'Error deleting inbound: ' . $e->getMessage());
+        }
+    }
 }
