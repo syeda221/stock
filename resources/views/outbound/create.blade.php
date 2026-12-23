@@ -196,7 +196,23 @@
                 <label class="form-label font-weight-bold">Gate Pass No.</label>
                 <input name="gatepass_no" class="form-control form-control-sm" value="{{ old('gatepass_no') }}">
             </div>
-            <div class="col-md-6">
+            <div class="col-md-2">
+                <label class="form-label font-weight-bold">
+                    Entry Date
+                    @cannot('outbound-backdate')
+                        <i class="bi bi-lock-fill text-muted ms-1" title="Only authorized users can change the entry date"></i>
+                    @endcannot
+                </label>
+                @can('outbound-backdate')
+                    <input type="date" name="entry_date" class="form-control form-control-sm"
+                           value="{{ old('entry_date', now()->format('Y-m-d')) }}"
+                           max="{{ now()->format('Y-m-d') }}">
+                @else
+                    <input type="date" class="form-control form-control-sm bg-light"
+                           value="{{ now()->format('Y-m-d') }}" readonly disabled>
+                @endcan
+            </div>
+            <div class="col-md-4">
                 <label class="form-label font-weight-bold">Remarks / Gatepass Notes</label>
                 <input name="remarks" class="form-control form-control-sm" value="{{ old('remarks') }}">
             </div>

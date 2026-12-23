@@ -293,6 +293,7 @@ class OutboundController extends Controller
             'to_warehouse_id'             => 'required_if:outbound_type,warehouse',
             'shipment_type'               => 'nullable|string',
             'dispatched_invoice_no'        => 'nullable|string|max:80',
+            'entry_date'                  => 'nullable|date',
             'items'                       => 'required|array|min:1',
             'items.*.product_id'          => 'required|exists:products,id',
             'items.*.warehouse_id'        => 'nullable',
@@ -567,6 +568,29 @@ class OutboundController extends Controller
                         throw new \Exception("Insufficient stock for product '$productName'. Needed $unitsRemaining more units.");
                     }
                 }
+
+                // Apply backdated entry date if user has permission
+                if ($request->filled('entry_date') && auth()->user()->can('outbound-backdate')) {
+                    $entryTimestamp = \Carbon\Carbon::parse($request->entry_date)->setTimeFrom(now());
+                    DB::table('stock_outs')->where('id', $stockOut->id)->update([
+                        'created_at' => $entryTimestamp,
+                        'updated_at' => $entryTimestamp,
+                    ]);
+                    DB::table('stock_out_items')->where('stock_out_id', $stockOut->id)->update([
+                        'created_at' => $entryTimestamp,
+                        'updated_at' => $entryTimestamp,
+                    ]);
+                    if (!empty($inbound)) {
+                        DB::table('stock_ins')->where('id', $inbound->id)->update([
+                            'created_at' => $entryTimestamp,
+                            'updated_at' => $entryTimestamp,
+                        ]);
+                        DB::table('stock_in_items')->where('stock_in_id', $inbound->id)->update([
+                            'created_at' => $entryTimestamp,
+                            'updated_at' => $entryTimestamp,
+                        ]);
+                    }
+                }
             });
 
             \Illuminate\Support\Facades\Log::info("Transaction COMMITTED successfully");
@@ -668,6 +692,7 @@ class OutboundController extends Controller
             'to_warehouse_id'             => 'required_if:outbound_type,warehouse',
             'shipment_type'               => 'nullable|string',
             'dispatched_invoice_no'        => 'nullable|string|max:80',
+            'entry_date'                  => 'nullable|date',
             'items'                       => 'required|array|min:1',
             'items.*.product_id'          => 'required|exists:products,id',
             'items.*.warehouse_id'        => 'nullable',
@@ -867,6 +892,29 @@ class OutboundController extends Controller
                     if ($unitsRemaining > 0) {
                         $productName = Product::find($productId)->name ?? $productId;
                         throw new \Exception("Insufficient stock for product '$productName'. Needed $unitsRemaining more units.");
+                    }
+                }
+
+                // Apply backdated entry date if user has permission
+                if ($request->filled('entry_date') && auth()->user()->can('outbound-backdate')) {
+                    $entryTimestamp = \Carbon\Carbon::parse($request->entry_date)->setTimeFrom(now());
+                    DB::table('stock_outs')->where('id', $stockOut->id)->update([
+                        'created_at' => $entryTimestamp,
+                        'updated_at' => $entryTimestamp,
+                    ]);
+                    DB::table('stock_out_items')->where('stock_out_id', $stockOut->id)->update([
+                        'created_at' => $entryTimestamp,
+                        'updated_at' => $entryTimestamp,
+                    ]);
+                    if (!empty($inbound)) {
+                        DB::table('stock_ins')->where('id', $inbound->id)->update([
+                            'created_at' => $entryTimestamp,
+                            'updated_at' => $entryTimestamp,
+                        ]);
+                        DB::table('stock_in_items')->where('stock_in_id', $inbound->id)->update([
+                            'created_at' => $entryTimestamp,
+                            'updated_at' => $entryTimestamp,
+                        ]);
                     }
                 }
             });

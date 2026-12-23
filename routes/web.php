@@ -166,6 +166,7 @@ Route::middleware('auth')->group(function () {
     // Inbound Routes
     Route::get('/inbound', [InboundController::class, 'index'])->name('inbound.index')->middleware('permission:inbound-list');
     Route::get('/inbound/create', [InboundController::class, 'create'])->name('inbound.create')->middleware('permission:inbound-create');
+    Route::get('/inbound/products-list', [InboundController::class, 'productsList'])->name('inbound.products.list')->middleware('permission:inbound-create|inbound-edit');
     Route::post('/inbound/preview-pallets', [InboundController::class, 'previewPallets'])->name('inbound.preview-pallets')->middleware('permission:inbound-create|inbound-edit');
     Route::post('/inbound', [InboundController::class, 'store'])->name('inbound.store')->middleware('permission:inbound-create');
     Route::get('/inbound/{stockIn}/invoice', [InboundController::class, 'invoice'])->name('inbound.invoice')->middleware('permission:inbound-invoice');

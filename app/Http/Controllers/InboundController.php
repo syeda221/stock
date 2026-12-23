@@ -226,6 +226,16 @@ class InboundController extends Controller
         ]);
     }
 
+    /**
+     * Return active products list as JSON for live refresh on inbound create/edit forms.
+     */
+    public function productsList()
+    {
+        return response()->json(
+            Product::where('status', 1)->orderBy('name')->get()
+        );
+    }
+
     public function previewPallets(Request $request)
     {
         $items = $request->input('items', []);
@@ -430,6 +440,7 @@ class InboundController extends Controller
 
             'vehicle_in_time' => 'nullable|date',
             'vehicle_out_time' => 'nullable|date',
+            'entry_date' => 'nullable|date',
             'vehicle_no' => 'nullable|string|max:50',
             'driver_name' => 'nullable|string|max:100',
             'driver_mobile' => 'nullable|string|max:30',
@@ -666,6 +677,19 @@ class InboundController extends Controller
             if ($actualWhId && $actualWhId != $stockIn->warehouse_id) {
                 $stockIn->update(['warehouse_id' => $actualWhId]);
             }
+
+            // Apply backdated entry date if user has permission
+            if ($request->filled('entry_date') && auth()->user()->can('inbound-backdate')) {
+                $entryTimestamp = \Carbon\Carbon::parse($request->entry_date)->setTimeFrom(now());
+                DB::table('stock_ins')->where('id', $stockIn->id)->update([
+                    'created_at' => $entryTimestamp,
+                    'updated_at' => $entryTimestamp,
+                ]);
+                DB::table('stock_in_items')->where('stock_in_id', $stockIn->id)->update([
+                    'created_at' => $entryTimestamp,
+                    'updated_at' => $entryTimestamp,
+                ]);
+            }
         });
 
             if ($request->ajax() || $request->wantsJson()) {
@@ -862,6 +886,7 @@ class InboundController extends Controller
 
             'vehicle_in_time' => 'nullable|date',
             'vehicle_out_time' => 'nullable|date',
+            'entry_date' => 'nullable|date',
             'vehicle_no' => 'nullable|string|max:50',
             'vehicle_size' => 'nullable|string|max:50',
             'driver_name' => 'nullable|string|max:100',

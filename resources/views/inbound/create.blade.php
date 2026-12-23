@@ -136,6 +136,23 @@
             </div>
 
             <div class="col-md-2 mb-1">
+                <label class="form-label fw-semibold small mb-1">
+                    Entry Date
+                    @cannot('inbound-backdate')
+                        <i class="bi bi-lock-fill text-muted ms-1" title="Only authorized users can change the entry date"></i>
+                    @endcannot
+                </label>
+                @can('inbound-backdate')
+                    <input type="date" name="entry_date" class="form-control form-control-sm"
+                           value="{{ old('entry_date', now()->format('Y-m-d')) }}"
+                           max="{{ now()->format('Y-m-d') }}">
+                @else
+                    <input type="date" class="form-control form-control-sm bg-light"
+                           value="{{ now()->format('Y-m-d') }}" readonly disabled>
+                @endcan
+            </div>
+
+            <div class="col-md-2 mb-1">
                 <label class="form-label fw-semibold small mb-1">Remarks</label>
                 <input name="remarks" class="form-control form-control-sm" placeholder="Remarks">
             </div>
@@ -147,11 +164,19 @@
 <div class="card shadow-sm">
     <div class="card-header d-flex justify-content-between align-items-center bg-white py-2">
         <h6 class="mb-0 fw-bold text-dark">Inbound Products</h6>
-        <button type="button"
-                id="addRowBtn"
-                class="btn btn-sm btn-success">
-            <i class="bi bi-plus-lg"></i> Add Row
-        </button>
+        <div class="d-flex align-items-center gap-2">
+            <button type="button"
+                    id="refreshProductsBtn"
+                    class="btn btn-sm btn-outline-primary"
+                    title="Refresh newly added products without losing entered data">
+                <i class="bi bi-arrow-clockwise"></i> Refresh Products
+            </button>
+            <button type="button"
+                    id="addRowBtn"
+                    class="btn btn-sm btn-success">
+                <i class="bi bi-plus-lg"></i> Add Row
+            </button>
+        </div>
     </div>
 
     <div class="card-body p-0">
@@ -330,7 +355,88 @@ let rowIndex = 0;
 let activeRow = null;
 let currentProposedPalletNames = [];
 const warehouses = @json($warehouses);
-const products = @json($products);
+let products = @json($products);
+
+/* ================= LIVE PRODUCT REFRESH (NO PAGE RELOAD) ================= */
+let lastProductRefreshAt = Date.now();
+let isRefreshingProducts = false;
+
+async function refreshProducts(silent = false) {
+    if (isRefreshingProducts) return;
+    isRefreshingProducts = true;
+
+    const btn = document.getElementById('refreshProductsBtn');
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn && !silent) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Refreshing...';
+    }
+
+    try {
+        const res = await fetch(`{{ route('inbound.products.list') }}?t=${Date.now()}`, {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            cache: 'no-store'
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data)) {
+            products = data;
+            lastProductRefreshAt = Date.now();
+
+            // If user currently has the autocomplete dropdown open, re-render it immediately
+            if (typeof activeAutocompleteInput !== 'undefined' && activeAutocompleteInput) {
+                const dropdown = document.getElementById('global-product-autocomplete');
+                if (dropdown && dropdown.style.display === 'block') {
+                    renderAutocomplete(activeAutocompleteInput);
+                }
+            }
+
+            if (btn && !silent) {
+                btn.innerHTML = `<i class="bi bi-check-lg text-success"></i> Updated (${products.length})`;
+                setTimeout(() => {
+                    btn.innerHTML = origHtml;
+                    btn.disabled = false;
+                }, 1500);
+                return;
+            }
+        }
+    } catch (err) {
+        console.warn('Product refresh failed:', err);
+    } finally {
+        isRefreshingProducts = false;
+        if (btn && !silent) {
+            btn.innerHTML = origHtml;
+            btn.disabled = false;
+        }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    const refreshBtn = document.getElementById('refreshProductsBtn');
+    if (refreshBtn) {
+        refreshBtn.addEventListener('click', () => refreshProducts(false));
+    }
+});
+
+// Auto-refresh products when user returns from another tab/window
+window.addEventListener('focus', () => {
+    if (Date.now() - lastProductRefreshAt > 2000) {
+        refreshProducts(true);
+    }
+});
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && Date.now() - lastProductRefreshAt > 2000) {
+        refreshProducts(true);
+    }
+});
+// Also gently refresh when focusing a product search input (at most once every 3s)
+document.addEventListener('focusin', (e) => {
+    if (e.target && e.target.classList.contains('product-input')) {
+        if (Date.now() - lastProductRefreshAt > 3000) {
+            refreshProducts(true);
+        }
+    }
+});
 
 // ================= KEYBOARD NAVIGATION HELPERS (Inbound) =================
 

@@ -31,8 +31,8 @@ class RolesAndPermissionsSeeder extends Seeder
             // Inventory
             'warehouse-list', 'warehouse-create', 'warehouse-edit', 'warehouse-delete',
             'opening-stock-list', 'opening-stock-create', 'opening-stock-edit', 'opening-stock-delete',
-            'inbound-list', 'inbound-create', 'inbound-edit', 'inbound-delete', 'inbound-invoice', 'inbound-print',
-            'outbound-list', 'outbound-create', 'outbound-edit', 'outbound-delete', 'outbound-invoice', 'outbound-dc', 'outbound-print',
+            'inbound-list', 'inbound-create', 'inbound-edit', 'inbound-delete', 'inbound-invoice', 'inbound-print', 'inbound-backdate',
+            'outbound-list', 'outbound-create', 'outbound-edit', 'outbound-delete', 'outbound-invoice', 'outbound-dc', 'outbound-print', 'outbound-backdate',
             'stock-transfer-list', 'stock-transfer-create',
 
             // Expiry & QC
