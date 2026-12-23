@@ -148,40 +148,41 @@ class InboundController extends Controller
         return response()->json($items);
     }
 
-    private function generateDispatchedInvoiceNo(): string
+    private function generateDispatchedInvoiceNo(bool $lock = false): string
     {
         $prefix = 'SPC-IBD-';
 
-        $last = StockIn::whereNotNull('dispatched_invoice_no')
-            ->where('dispatched_invoice_no', 'like', $prefix.'%')
-            ->orderByDesc('id')
-            ->value('dispatched_invoice_no');
+        $query = StockIn::whereNotNull('dispatched_invoice_no')
+            ->where('dispatched_invoice_no', 'like', $prefix . '%');
 
-        if (! $last) {
-            $candidate = $prefix.'000';
-
-            // <---- In case 'SPC-IBD-000' already exists, keep incrementing until unique. ---->
-            $counter = 0;
-            while (StockIn::where('dispatched_invoice_no', $candidate)->exists()) {
-                $counter++;
-                $candidate = $prefix.str_pad((string) $counter, 3, '0', STR_PAD_LEFT);
-            }
-
-            return $candidate;
+        if ($lock) {
+            $query->lockForUpdate();
         }
 
-        $numericPart = substr($last, strlen($prefix));
-        $nextNumber = is_numeric($numericPart) ? ((int) $numericPart + 1) : 1;
+        $existing = $query->pluck('dispatched_invoice_no');
 
-        //  <----- Ensure uniqueness even if numbers were manually edited. ------>
+        $maxNumber = -1;
+        foreach ($existing as $inv) {
+            $numericPart = substr((string) $inv, strlen($prefix));
+            if (ctype_digit($numericPart)) {
+                $num = (int) $numericPart;
+                if ($num > $maxNumber) {
+                    $maxNumber = $num;
+                }
+            }
+        }
+
+        $nextNumber = $maxNumber + 1;
+
+        // Ensure global uniqueness even across concurrent users
         $attempts = 0;
         do {
-            $candidate = $prefix.str_pad((string) $nextNumber, 3, '0', STR_PAD_LEFT);
+            $candidate = $prefix . str_pad((string) $nextNumber, 3, '0', STR_PAD_LEFT);
             $nextNumber++;
             $attempts++;
-        } while (StockIn::where('dispatched_invoice_no', $candidate)->exists() && $attempts < 2000);
+        } while (StockIn::where('dispatched_invoice_no', $candidate)->exists() && $attempts < 5000);
 
-        if ($attempts >= 2000) {
+        if ($attempts >= 5000) {
             throw new \RuntimeException('Unable to generate unique dispatched invoice number');
         }
 
@@ -508,11 +509,13 @@ class InboundController extends Controller
                 /** -----------------------------
                  *  1️⃣ Inbound Header
                  * ----------------------------- */
+                $invoiceNo = $this->generateDispatchedInvoiceNo(true);
+
                 $stockIn = StockIn::create([
                     'user_id' => auth()->id(),
                     'source_type' => 'inbound',
                     'warehouse_id' => $primaryWarehouse->id,
-                    'inbound_invoice_no' => $this->generateDispatchedInvoiceNo(),
+                    'inbound_invoice_no' => $invoiceNo,
                     'vendor_id' => $request->vendor_id,
                     'arrived_from_id' => $request->arrived_from_id,
                     'transporter_id' => $request->transporter_id,
@@ -533,7 +536,7 @@ class InboundController extends Controller
                     'delivery_no' => $request->delivery_no,
                     'gatepass_no' => $request->gatepass_no,
                     'seal_no' => $request->seal_no,
-                    'dispatched_invoice_no' => $request->dispatched_invoice_no,
+                    'dispatched_invoice_no' => $invoiceNo,
                     'dispatcher_sig' => $request->dispatcher_sig,
                     'picker' => $request->picker,
 

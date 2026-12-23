@@ -17,38 +17,40 @@ use Illuminate\Support\Facades\DB;
 
 class OutboundController extends Controller
 {
-    private function generateDispatchedInvoiceNo(): string
+    private function generateDispatchedInvoiceNo(bool $lock = false): string
     {
         $prefix = 'SPC-OBD-';
 
-        $last = StockOut::whereNotNull('dispatched_invoice_no')
-            ->where('dispatched_invoice_no', 'like', $prefix.'%')
-            ->orderByDesc('id')
-            ->value('dispatched_invoice_no');
+        $query = StockOut::whereNotNull('dispatched_invoice_no')
+            ->where('dispatched_invoice_no', 'like', $prefix . '%');
 
-        if (! $last) {
-            $candidate = $prefix.'000';
-
-            $counter = 0;
-            while (StockOut::where('dispatched_invoice_no', $candidate)->exists()) {
-                $counter++;
-                $candidate = $prefix.str_pad((string) $counter, 3, '0', STR_PAD_LEFT);
-            }
-
-            return $candidate;
+        if ($lock) {
+            $query->lockForUpdate();
         }
 
-        $numericPart = substr($last, strlen($prefix));
-        $nextNumber = is_numeric($numericPart) ? ((int) $numericPart + 1) : 1;
+        $existing = $query->pluck('dispatched_invoice_no');
+
+        $maxNumber = -1;
+        foreach ($existing as $inv) {
+            $numericPart = substr((string) $inv, strlen($prefix));
+            if (ctype_digit($numericPart)) {
+                $num = (int) $numericPart;
+                if ($num > $maxNumber) {
+                    $maxNumber = $num;
+                }
+            }
+        }
+
+        $nextNumber = $maxNumber + 1;
 
         $attempts = 0;
         do {
-            $candidate = $prefix.str_pad((string) $nextNumber, 3, '0', STR_PAD_LEFT);
+            $candidate = $prefix . str_pad((string) $nextNumber, 3, '0', STR_PAD_LEFT);
             $nextNumber++;
             $attempts++;
-        } while (StockOut::where('dispatched_invoice_no', $candidate)->exists() && $attempts < 2000);
+        } while (StockOut::where('dispatched_invoice_no', $candidate)->exists() && $attempts < 5000);
 
-        if ($attempts >= 2000) {
+        if ($attempts >= 5000) {
             throw new \RuntimeException('Unable to generate unique dispatched invoice number');
         }
 
@@ -303,13 +305,6 @@ class OutboundController extends Controller
         try {
             DB::transaction(function () use ($request) {
 
-                if ($request->filled('dispatched_invoice_no')
-                    && StockOut::where('dispatched_invoice_no', $request->dispatched_invoice_no)->exists()) {
-                    throw \Illuminate\Validation\ValidationException::withMessages([
-                        'dispatched_invoice_no' => 'Dispatched invoice no already exists.',
-                    ]);
-                }
-
                 /* ========= SAFE FIRST ITEM ========= */
                 $firstItem = collect($request->items)->first();
 
@@ -332,8 +327,15 @@ class OutboundController extends Controller
                     }
                 }
 
-                /* ========= AUTO DISPATCH INVOICE (UNIQUE) ========= */
-                $invoiceNo = $request->dispatched_invoice_no ?: $this->generateDispatchedInvoiceNo();
+                /* ========= AUTO DISPATCH INVOICE (GLOBAL SEQUENTIAL & UNIQUE) ========= */
+                $requestedInvoice = trim((string) $request->dispatched_invoice_no);
+                if ($requestedInvoice === ''
+                    || str_starts_with($requestedInvoice, 'SPC-OBD-')
+                    || StockOut::where('dispatched_invoice_no', $requestedInvoice)->exists()) {
+                    $invoiceNo = $this->generateDispatchedInvoiceNo(true);
+                } else {
+                    $invoiceNo = $requestedInvoice;
+                }
 
                 /* ========= OUTBOUND HEADER ========= */
                 $headerWarehouseId = $firstItem['warehouse_id'] && $firstItem['warehouse_id'] !== 'auto' 
