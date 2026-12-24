@@ -25,7 +25,7 @@
             </ol>
         </nav>
         <h5 class="mb-0 fw-bold">All Stocks Report</h5>
-        <small class="text-muted">Complete stock overview - Opening, Inbound, Outbound & Balance</small>
+        <small class="text-muted">Batch-wise stock overview - Warehouse, PO, Vendor Batch, MFG / Expiry with Opening, Inbound, Outbound & Balance</small>
     </div>
     <div class="d-flex gap-2">
         <a href="{{ route('reports.current-stock') }}" class="btn btn-primary">
@@ -93,7 +93,7 @@
             <div class="row g-2">
                 <div class="col-md-2">
                     <label class="form-label fw-semibold small">Search</label>
-                    <input type="text" name="search" id="filter_search" class="form-control form-control-sm filter-field" placeholder="Item code or name...">
+                    <input type="text" name="search" id="filter_search" class="form-control form-control-sm filter-field" placeholder="Item code, name, batch, PO...">
                 </div>
                 <div class="col-md-2">
                     <label class="form-label fw-semibold small">Warehouse</label>
@@ -134,7 +134,7 @@
                 </div>
             </div>
             <div class="mt-2">
-                <span class="text-muted small">Total: <strong id="totalCount">{{ count($stockReport) }}</strong> products with stock</span>
+                <span class="text-muted small">Total: <strong id="totalCount">{{ count($stockReport) }}</strong> batches</span>
             </div>
         </form>
     </div>
@@ -160,6 +160,11 @@
                         <th>Item Code</th>
                         <th>Product Name</th>
                         <th>Category</th>
+                        <th>Warehouse</th>
+                        <th>PO</th>
+                        <th>Vendor Batch</th>
+                        <th class="text-center">MFG Date</th>
+                        <th class="text-center">Expiry Date</th>
                         <th class="text-center">UOM</th>
                         <th class="text-center">Packing</th>
                         <th class="text-center">Pack Size</th>
@@ -185,6 +190,26 @@
                             </td>
                             <td>
                                 <span class="text-muted">{{ $item['category'] }}</span>
+                            </td>
+                            <td>
+                                <span class="badge bg-secondary bg-opacity-10 text-secondary">{{ $item['warehouse_name'] }}</span>
+                            </td>
+                            <td><small>{{ $item['po_no'] ?: '—' }}</small></td>
+                            <td>
+                                <span class="badge bg-light text-dark border">{{ $item['vendor_batch'] ?: '—' }}</span>
+                                @if(!empty($item['sap_batch']))
+                                    <div class="text-muted" style="font-size:11px;">SAP: {{ $item['sap_batch'] }}</div>
+                                @endif
+                            </td>
+                            <td class="text-center"><small>{{ $item['mfg_date'] ? \Carbon\Carbon::parse($item['mfg_date'])->format('d.m.Y') : '—' }}</small></td>
+                            <td class="text-center">
+                                @if($item['expiry_date'])
+                                    <span class="badge {{ \Carbon\Carbon::parse($item['expiry_date'])->isPast() ? 'bg-danger' : 'bg-success' }} bg-opacity-10 text-dark">
+                                        {{ \Carbon\Carbon::parse($item['expiry_date'])->format('d.m.Y') }}
+                                    </span>
+                                @else
+                                    <small class="text-muted">—</small>
+                                @endif
                             </td>
                             <td class="text-center">
                                 <span class="badge bg-secondary bg-opacity-25 text-secondary">{{ $item['uom'] }}</span>
@@ -246,7 +271,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="11" class="text-center py-5">
+                            <td colspan="19" class="text-center py-5">
                                 <div class="text-muted">
                                     <i class="bi bi-inbox fs-1 d-block mb-2"></i>
                                     No stock data found
@@ -259,12 +284,13 @@
                 @if(count($stockReport) > 0)
                 <tfoot class="table-light">
                     <tr class="fw-bold">
-                        <td colspan="5" class="text-end">Totals:</td>
+                        <td colspan="12" class="text-end">Totals:</td>
                         <td class="text-end text-secondary" id="footerOpening">{{ number_format($summary['total_opening'], 2) }}</td>
                         <td class="text-end text-info" id="footerInbound">{{ number_format($summary['total_inbound'], 2) }}</td>
                         <td class="text-end text-info" id="footerUnits">—</td>
                         <td class="text-end text-warning" id="footerOutbound">{{ number_format($summary['total_outbound'], 2) }}</td>
                         <td class="text-end text-success" id="footerBalance">{{ number_format($summary['total_balance'], 2) }}</td>
+                        <td></td>
                         <td></td>
                     </tr>
                 </tfoot>

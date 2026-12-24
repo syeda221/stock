@@ -1048,6 +1048,18 @@ $item->hold_stock ? 'Yes' : 'No',
             $query->where('products.id', $request->product_id);
         }
 
+        // Apply search filter (item code, product name, batches, location)
+        if ($request->filled('search')) {
+            $search = trim($request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('products.item_code', 'like', '%' . $search . '%')
+                  ->orWhere('products.name', 'like', '%' . $search . '%')
+                  ->orWhere('stock_in_items.sap_batch', 'like', '%' . $search . '%')
+                  ->orWhere('stock_in_items.vendor_batch', 'like', '%' . $search . '%')
+                  ->orWhere('warehouse_rows.row_name', 'like', '%' . $search . '%');
+            });
+        }
+
         // Apply date range filter
         if ($request->filled('date_from')) {
             $query->whereDate('stock_in_items.created_at', '>=', $request->date_from);
@@ -1170,7 +1182,177 @@ $item->hold_stock ? 'Yes' : 'No',
     }
 
     /**
-     * All Stocks Report - Complete stock overview
+     * Build batch-wise stock summary rows (Product + Warehouse + PO + Vendor Batch + MFG + Expiry).
+     * Shared by All Stocks report (screen) and its Excel export.
+     */
+    private function buildBatchWiseStockReport(Request $request)
+    {
+        // Products matching product/category/search filters
+        $productQuery = \App\Models\Product::with(['category', 'uom', 'packingType']);
+        if ($request->filled('product_id')) {
+            $productQuery->where('id', $request->product_id);
+        }
+        if ($request->filled('category_id')) {
+            $productQuery->where('product_category_id', $request->category_id);
+        }
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $productQuery->where(function ($q) use ($search) {
+                $q->where('item_code', 'like', '%' . $search . '%')
+                  ->orWhere('name', 'like', '%' . $search . '%')
+                  ->orWhereIn('id', DB::table('stock_in_items')
+                      ->where('vendor_batch', 'like', '%' . $search . '%')
+                      ->orWhere('sap_batch', 'like', '%' . $search . '%')
+                      ->orWhere('po_no', 'like', '%' . $search . '%')
+                      ->select('product_id'));
+            });
+        }
+        $productsById = $productQuery->get()->keyBy('id');
+
+        if ($productsById->isEmpty()) {
+            return collect();
+        }
+
+        // Outbound per stock_in_item (respecting date filter)
+        $outSub = DB::table('stock_out_items')
+            ->whereNotNull('stock_in_item_id')
+            ->select('stock_in_item_id', DB::raw('SUM(dispatch_quantity) as qty_out'))
+            ->groupBy('stock_in_item_id');
+        if ($request->filled('date_from')) {
+            $outSub->whereDate('created_at', '>=', $request->date_from);
+        }
+        if ($request->filled('date_to')) {
+            $outSub->whereDate('created_at', '<=', $request->date_to);
+        }
+
+        $itemsQuery = DB::table('stock_in_items')
+            ->join('stock_ins', 'stock_in_items.stock_in_id', '=', 'stock_ins.id')
+            ->leftJoin('warehouses', 'stock_in_items.warehouse_id', '=', 'warehouses.id')
+            ->leftJoinSub($outSub, 'so', 'so.stock_in_item_id', '=', 'stock_in_items.id')
+            ->whereIn('stock_in_items.product_id', $productsById->keys())
+            ->select(
+                'stock_in_items.id',
+                'stock_in_items.product_id',
+                'stock_in_items.warehouse_id',
+                'warehouses.name as warehouse_name',
+                'stock_in_items.vendor_batch',
+                'stock_in_items.sap_batch',
+                DB::raw("COALESCE(NULLIF(stock_in_items.po_no, ''), stock_ins.po_no) as po_no"),
+                'stock_in_items.mfg_date',
+                'stock_in_items.expiry_date',
+                'stock_in_items.total_quantity',
+                'stock_in_items.balance_quantity',
+                'stock_in_items.created_at',
+                'stock_ins.source_type',
+                DB::raw('COALESCE(so.qty_out, 0) as qty_out')
+            );
+
+        if ($request->filled('warehouse_id')) {
+            $itemsQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
+        }
+
+        $items = $itemsQuery->get();
+
+        $dateFrom = $request->filled('date_from') ? \Carbon\Carbon::parse($request->date_from)->startOfDay() : null;
+        $dateTo = $request->filled('date_to') ? \Carbon\Carbon::parse($request->date_to)->endOfDay() : null;
+
+        $groups = [];
+        foreach ($items as $it) {
+            $key = implode('|', [
+                $it->product_id,
+                $it->warehouse_id,
+                trim((string) $it->po_no),
+                trim((string) $it->vendor_batch),
+                (string) $it->mfg_date,
+                (string) $it->expiry_date,
+            ]);
+
+            if (!isset($groups[$key])) {
+                $groups[$key] = [
+                    'product_id' => $it->product_id,
+                    'warehouse_id' => $it->warehouse_id,
+                    'warehouse_name' => $it->warehouse_name ?? '-',
+                    'po_no' => $it->po_no,
+                    'vendor_batch' => $it->vendor_batch,
+                    'sap_batches' => [],
+                    'mfg_date' => $it->mfg_date,
+                    'expiry_date' => $it->expiry_date,
+                    'opening_stock' => 0.0,
+                    'inbound_stock' => 0.0,
+                    'outbound_stock' => 0.0,
+                    'balance_stock' => 0.0,
+                    'first_inbound_date' => null,
+                ];
+            }
+            $g = &$groups[$key];
+
+            if (!empty($it->sap_batch)) {
+                $g['sap_batches'][$it->sap_batch] = true;
+            }
+
+            $createdAt = $it->created_at ? \Carbon\Carbon::parse($it->created_at) : null;
+            $inRange = (!$dateFrom || ($createdAt && $createdAt->gte($dateFrom)))
+                    && (!$dateTo || ($createdAt && $createdAt->lte($dateTo)));
+
+            if ($it->source_type === 'opening') {
+                $g['opening_stock'] += (float) $it->total_quantity;
+            } elseif ($it->source_type === 'inbound' && $inRange) {
+                $g['inbound_stock'] += (float) $it->total_quantity;
+            }
+
+            $g['outbound_stock'] += (float) $it->qty_out;
+            $g['balance_stock'] += (float) $it->balance_quantity;
+
+            if ((float) $it->balance_quantity > 0 && $it->created_at) {
+                if (!$g['first_inbound_date'] || $it->created_at < $g['first_inbound_date']) {
+                    $g['first_inbound_date'] = $it->created_at;
+                }
+            }
+            unset($g);
+        }
+
+        $rows = collect();
+        foreach ($groups as $g) {
+            if ($g['opening_stock'] <= 0 && $g['inbound_stock'] <= 0 && $g['outbound_stock'] <= 0 && $g['balance_stock'] <= 0) {
+                continue;
+            }
+            $product = $productsById[$g['product_id']];
+            $packSize = (float) $product->pack_size;
+
+            $rows->push([
+                'product_id' => $product->id,
+                'item_code' => $product->item_code,
+                'product_name' => $product->name,
+                'category' => $product->category?->name ?? '-',
+                'uom' => $product->uom?->name ?? '-',
+                'packing' => $product->packingType?->name ?? '-',
+                'pack_size' => $product->pack_size,
+                'warehouse_id' => $g['warehouse_id'],
+                'warehouse_name' => $g['warehouse_name'],
+                'po_no' => $g['po_no'],
+                'vendor_batch' => $g['vendor_batch'],
+                'sap_batch' => implode(', ', array_keys($g['sap_batches'])),
+                'mfg_date' => $g['mfg_date'],
+                'expiry_date' => $g['expiry_date'],
+                'opening_stock' => round($g['opening_stock'], 4),
+                'inbound_stock' => round($g['inbound_stock'], 4),
+                'outbound_stock' => round($g['outbound_stock'], 4),
+                'balance_stock' => round($g['balance_stock'], 4),
+                'inbound_units' => $packSize > 0 ? round($g['balance_stock'] / $packSize) : 0,
+                'first_inbound_date' => $g['first_inbound_date'],
+            ]);
+        }
+
+        return $rows->sortBy([
+            ['product_name', 'asc'],
+            ['warehouse_name', 'asc'],
+            ['expiry_date', 'asc'],
+            ['vendor_batch', 'asc'],
+        ])->values();
+    }
+
+    /**
+     * All Stocks Report - Batch-wise stock overview
      */
     public function allStocks(Request $request)
     {
@@ -1178,112 +1360,11 @@ $item->hold_stock ? 'Yes' : 'No',
         $products = \App\Models\Product::orderBy('name')->get();
         $categories = \App\Models\ProductCategory::orderBy('name')->get();
 
-        // Base query for products
-        $productQuery = \App\Models\Product::with(['category', 'uom', 'packingType']);
+        $stockReport = $this->buildBatchWiseStockReport($request);
 
-        // Apply product filter
-        if ($request->filled('product_id')) {
-            $productQuery->where('id', $request->product_id);
-        }
-
-        // Apply category filter
-        if ($request->filled('category_id')) {
-            $productQuery->where('product_category_id', $request->category_id);
-        }
-
-        // Apply search filter
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $productQuery->where(function($q) use ($search) {
-                $q->where('item_code', 'like', '%' . $search . '%')
-                  ->orWhere('name', 'like', '%' . $search . '%');
-            });
-        }
-
-        $allProducts = $productQuery->orderBy('name')->get();
-
-        // Build stock report
-        $stockReport = collect();
-
-        foreach ($allProducts as $product) {
-            // Opening Stock Query
-            $openingQuery = DB::table('stock_in_items')
-                ->join('stock_ins', 'stock_in_items.stock_in_id', '=', 'stock_ins.id')
-                ->where('stock_ins.source_type', 'opening')
-                ->where('stock_in_items.product_id', $product->id);
-
-            // Inbound Stock Query
-            $inboundQuery = DB::table('stock_in_items')
-                ->join('stock_ins', 'stock_in_items.stock_in_id', '=', 'stock_ins.id')
-                ->where('stock_ins.source_type', 'inbound')
-                ->where('stock_in_items.product_id', $product->id);
-
-            // Outbound Query
-            $outboundQuery = DB::table('stock_out_items')
-                ->where('product_id', $product->id);
-
-            // Balance Query
-            $balanceQuery = DB::table('stock_in_items')
-                ->where('product_id', $product->id);
-
-            // Apply warehouse filter (always use item's actual warehouse_id)
-            if ($request->filled('warehouse_id')) {
-                $openingQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
-                $inboundQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
-                $outboundQuery->join('stock_outs', 'stock_out_items.stock_out_id', '=', 'stock_outs.id')
-                    ->where('stock_outs.warehouse_id', $request->warehouse_id);
-                $balanceQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
-            }
-
-            // Apply date range filter
-            if ($request->filled('date_from')) {
-                $inboundQuery->whereDate('stock_in_items.created_at', '>=', $request->date_from);
-                $outboundQuery->whereDate('stock_out_items.created_at', '>=', $request->date_from);
-            }
-            if ($request->filled('date_to')) {
-                $inboundQuery->whereDate('stock_in_items.created_at', '<=', $request->date_to);
-                $outboundQuery->whereDate('stock_out_items.created_at', '<=', $request->date_to);
-            }
-
-            $openingStock = $openingQuery->sum('stock_in_items.total_quantity');
-            $inboundStock = $inboundQuery->sum('stock_in_items.total_quantity');
-            $outboundStock = $outboundQuery->sum('stock_out_items.dispatch_quantity');
-            $balanceStock = $balanceQuery->sum('stock_in_items.balance_quantity');
-
-            // Get first inbound date for stock duration
-            $firstInboundDate = DB::table('stock_in_items')
-                ->join('stock_ins', 'stock_in_items.stock_in_id', '=', 'stock_ins.id')
-                ->where('stock_ins.source_type', 'inbound')
-                ->where('stock_in_items.product_id', $product->id)
-                ->where('stock_in_items.balance_quantity', '>', 0)
-                ->min('stock_in_items.created_at');
-
-            // Only include if there's any stock activity
-            if ($openingStock > 0 || $inboundStock > 0 || $outboundStock > 0 || $balanceStock > 0) {
-                $inboundUnits = $product->pack_size > 0
-                    ? round($balanceStock / $product->pack_size)
-                    : 0;
-                $stockReport->push([
-                    'product_id' => $product->id,
-                    'item_code' => $product->item_code,
-                    'product_name' => $product->name,
-                    'category' => $product->category?->name ?? '-',
-                    'uom' => $product->uom?->name ?? '-',
-                    'packing' => $product->packingType?->name ?? '-',
-                    'pack_size' => $product->pack_size,
-                    'opening_stock' => $openingStock,
-                    'inbound_stock' => $inboundStock,
-                    'outbound_stock' => $outboundStock,
-                    'balance_stock' => $balanceStock,
-                    'inbound_units' => $inboundUnits,
-                    'first_inbound_date' => $firstInboundDate,
-                ]);
-            }
-        }
-
-        // Calculate summary
         $summary = [
-            'total_products' => $stockReport->count(),
+            'total_products' => $stockReport->unique('product_id')->count(),
+            'total_batches' => $stockReport->count(),
             'total_opening' => $stockReport->sum('opening_stock'),
             'total_inbound' => $stockReport->sum('inbound_stock'),
             'total_outbound' => $stockReport->sum('outbound_stock'),
@@ -1359,7 +1440,7 @@ $item->hold_stock ? 'Yes' : 'No',
 
         // Format warehouse display using actual pallet balances (FIFO-aware)
         foreach ($items as $item) {
-            $item->warehouse_display = '—';
+            $item->warehouse_display = 'Ã¢â‚¬â€';
             if ($item->pallet_start !== null && $item->row_name) {
                 $whId = $item->warehouse_id;
                 $rowKey = $whId . '-' . $item->row_name;
@@ -1463,7 +1544,7 @@ $item->hold_stock ? 'Yes' : 'No',
         $rowDigitsMap = \App\Models\WarehouseRow::getRowDigitsMap();
 
         foreach ($items as $item) {
-            $item->warehouse_display = '—';
+            $item->warehouse_display = 'Ã¢â‚¬â€';
             if ($item->pallet_start !== null && $item->row_name) {
                 $wh = DB::table('warehouses')->where('name', $item->warehouse_name)->first();
                 if ($wh) {
@@ -1532,19 +1613,19 @@ $item->hold_stock ? 'Yes' : 'No',
 
             foreach ($items as $item) {
                 $units = $item->pack_size > 0 ? round($item->quantity / $item->pack_size) : 0;
-                $mfg = $item->mfg_date ? \Carbon\Carbon::parse($item->mfg_date)->format('d.m.Y') : '—';
-                $exp = $item->expiry_date ? \Carbon\Carbon::parse($item->expiry_date)->format('d.m.Y') : '—';
+                $mfg = $item->mfg_date ? \Carbon\Carbon::parse($item->mfg_date)->format('d.m.Y') : 'Ã¢â‚¬â€';
+                $exp = $item->expiry_date ? \Carbon\Carbon::parse($item->expiry_date)->format('d.m.Y') : 'Ã¢â‚¬â€';
 
                 echo '<tr>';
                 echo '<td class="text-center font-monospace">' . htmlspecialchars($item->item_code) . '</td>';
                 echo '<td class="text-left bold">' . htmlspecialchars($item->product_name) . '</td>';
-                echo '<td class="text-left">' . htmlspecialchars($item->category_name ?? '—') . '</td>';
+                echo '<td class="text-left">' . htmlspecialchars($item->category_name ?? 'Ã¢â‚¬â€') . '</td>';
                 echo '<td class="text-center">' . htmlspecialchars($item->warehouse_name) . '</td>';
                 echo '<td class="text-center bold">' . htmlspecialchars($item->warehouse_display) . '</td>';
-                echo '<td class="text-center font-monospace text-primary">' . htmlspecialchars($item->sap_batch ?? '—') . '</td>';
-                echo '<td class="text-center font-monospace text-secondary">' . htmlspecialchars($item->vendor_batch ?? '—') . '</td>';
-                echo '<td class="text-center">' . htmlspecialchars($item->po_no ?? '—') . '</td>';
-                echo '<td class="text-center">' . htmlspecialchars($item->ibd_no ?? '—') . '</td>';
+                echo '<td class="text-center font-monospace text-primary">' . htmlspecialchars($item->sap_batch ?? 'Ã¢â‚¬â€') . '</td>';
+                echo '<td class="text-center font-monospace text-secondary">' . htmlspecialchars($item->vendor_batch ?? 'Ã¢â‚¬â€') . '</td>';
+                echo '<td class="text-center">' . htmlspecialchars($item->po_no ?? 'Ã¢â‚¬â€') . '</td>';
+                echo '<td class="text-center">' . htmlspecialchars($item->ibd_no ?? 'Ã¢â‚¬â€') . '</td>';
                 echo '<td class="text-center">' . $mfg . '</td>';
                 echo '<td class="text-center">' . $exp . '</td>';
                 echo '<td class="text-center">' . htmlspecialchars(ucfirst($item->quality_clearance)) . '</td>';
@@ -1564,25 +1645,7 @@ $item->hold_stock ? 'Yes' : 'No',
 
     public function allStocksExport(Request $request)
     {
-        $products = \App\Models\Product::orderBy('name')->get();
-
-        // Apply product filter
-        if ($request->filled('product_id')) {
-            $products = $products->where('id', $request->product_id);
-        }
-
-        // Apply category filter
-        if ($request->filled('category_id')) {
-            $products = $products->where('product_category_id', $request->category_id);
-        }
-
-        // Apply search filter
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $products = $products->filter(function($p) use ($search) {
-                return stripos($p->item_code, $search) !== false || stripos($p->name, $search) !== false;
-            });
-        }
+        $rows = $this->buildBatchWiseStockReport($request);
 
         $filename = 'all_stocks_report_' . date('Y-m-d_His') . '.xls';
         $headers = [
@@ -1592,7 +1655,11 @@ $item->hold_stock ? 'Yes' : 'No',
             'Expires'             => '0',
         ];
 
-        $callback = function() use ($products, $request) {
+        $callback = function() use ($rows) {
+            $fmtDate = function ($d) {
+                return $d ? \Carbon\Carbon::parse($d)->format('d.m.Y') : 'â€”';
+            };
+
             echo '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">';
             echo '<head><meta http-equiv="Content-Type" content="text/html; charset=utf-8" />';
             echo '<style>
@@ -1606,6 +1673,7 @@ $item->hold_stock ? 'Yes' : 'No',
                 .bg-light-green { background-color: #e8f5e9; }
                 .bg-light-yellow { background-color: #fffde7; }
                 .bold { font-weight: bold; }
+                .txt { mso-number-format:"\@"; }
                 .num-fmt { mso-number-format:"\#\,\#\#0\.00"; }
                 .int-fmt { mso-number-format:"\#\,\#\#0"; }
             </style></head>';
@@ -1616,6 +1684,12 @@ $item->hold_stock ? 'Yes' : 'No',
             echo '<th>Item Code</th>';
             echo '<th>Product Name</th>';
             echo '<th>Category</th>';
+            echo '<th>Warehouse</th>';
+            echo '<th>PO</th>';
+            echo '<th>Vendor Batch</th>';
+            echo '<th>SAP Batch</th>';
+            echo '<th>MFG Date</th>';
+            echo '<th>Expiry Date</th>';
             echo '<th>UOM</th>';
             echo '<th>Packing</th>';
             echo '<th>Pack Size</th>';
@@ -1629,73 +1703,31 @@ $item->hold_stock ? 'Yes' : 'No',
             echo '</thead>';
             echo '<tbody>';
 
-            foreach ($products as $product) {
-                $openingQuery = DB::table('stock_in_items')
-                    ->join('stock_ins', 'stock_in_items.stock_in_id', '=', 'stock_ins.id')
-                    ->where('stock_ins.source_type', 'opening')
-                    ->where('stock_in_items.product_id', $product->id);
+            foreach ($rows as $r) {
+                $days = $r['first_inbound_date']
+                    ? now()->startOfDay()->diffInDays(\Carbon\Carbon::parse($r['first_inbound_date'])->startOfDay())
+                    : 'â€”';
 
-                $inboundQuery = DB::table('stock_in_items')
-                    ->join('stock_ins', 'stock_in_items.stock_in_id', '=', 'stock_ins.id')
-                    ->where('stock_ins.source_type', 'inbound')
-                    ->where('stock_in_items.product_id', $product->id);
-
-                $outboundQuery = DB::table('stock_out_items')
-                    ->where('product_id', $product->id);
-
-                $balanceQuery = DB::table('stock_in_items')
-                    ->where('product_id', $product->id);
-
-                if ($request->filled('warehouse_id')) {
-                    $openingQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
-                    $inboundQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
-                    $outboundQuery->join('stock_outs', 'stock_out_items.stock_out_id', '=', 'stock_outs.id')
-                        ->where('stock_outs.warehouse_id', $request->warehouse_id);
-                    $balanceQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
-                }
-
-                if ($request->filled('date_from')) {
-                    $inboundQuery->whereDate('stock_in_items.created_at', '>=', $request->date_from);
-                    $outboundQuery->whereDate('stock_out_items.created_at', '>=', $request->date_from);
-                }
-                if ($request->filled('date_to')) {
-                    $inboundQuery->whereDate('stock_in_items.created_at', '<=', $request->date_to);
-                    $outboundQuery->whereDate('stock_out_items.created_at', '<=', $request->date_to);
-                }
-
-                $opening = $openingQuery->sum('stock_in_items.total_quantity');
-                $inbound = $inboundQuery->sum('stock_in_items.total_quantity');
-                $outbound = $outboundQuery->sum('stock_out_items.dispatch_quantity');
-                $balance = $balanceQuery->sum('stock_in_items.balance_quantity');
-
-                if ($opening > 0 || $inbound > 0 || $outbound > 0 || $balance > 0) {
-                    $currentUnits = $product->pack_size > 0
-                        ? round($balance / $product->pack_size)
-                        : 0;
-
-                    $firstStockDate = DB::table('stock_in_items')
-                        ->where('product_id', $product->id)
-                        ->where('balance_quantity', '>', 0)
-                        ->min('created_at');
-                    $daysInWarehouse = $firstStockDate
-                        ? now()->startOfDay()->diffInDays(\Carbon\Carbon::parse($firstStockDate)->startOfDay())
-                        : '—';
-
-                    echo '<tr>';
-                    echo '<td class="text-center font-monospace">' . htmlspecialchars($product->item_code) . '</td>';
-                    echo '<td class="text-left bold">' . htmlspecialchars($product->name) . '</td>';
-                    echo '<td class="text-left">' . htmlspecialchars($product->category?->name ?? '—') . '</td>';
-                    echo '<td class="text-center">' . htmlspecialchars($product->uom?->name ?? '—') . '</td>';
-                    echo '<td class="text-center">' . htmlspecialchars($product->packingType?->name ?? '—') . '</td>';
-                    echo '<td class="text-center int-fmt">' . htmlspecialchars($product->pack_size) . '</td>';
-                    echo '<td class="text-right num-fmt bg-light-blue">' . $opening . '</td>';
-                    echo '<td class="text-right num-fmt bg-light-blue">' . $inbound . '</td>';
-                    echo '<td class="text-right int-fmt bg-light-yellow bold">' . $currentUnits . '</td>';
-                    echo '<td class="text-right num-fmt bg-light-yellow">' . $outbound . '</td>';
-                    echo '<td class="text-right num-fmt bg-light-green bold">' . $balance . '</td>';
-                    echo '<td class="text-center">' . $daysInWarehouse . '</td>';
-                    echo '</tr>';
-                }
+                echo '<tr>';
+                echo '<td class="text-center txt">' . htmlspecialchars($r['item_code']) . '</td>';
+                echo '<td class="text-left bold">' . htmlspecialchars($r['product_name']) . '</td>';
+                echo '<td class="text-left">' . htmlspecialchars($r['category']) . '</td>';
+                echo '<td class="text-left">' . htmlspecialchars($r['warehouse_name'] ?? 'â€”') . '</td>';
+                echo '<td class="text-center txt">' . htmlspecialchars($r['po_no'] ?: 'â€”') . '</td>';
+                echo '<td class="text-center txt">' . htmlspecialchars($r['vendor_batch'] ?: 'â€”') . '</td>';
+                echo '<td class="text-center txt">' . htmlspecialchars($r['sap_batch'] ?: 'â€”') . '</td>';
+                echo '<td class="text-center">' . $fmtDate($r['mfg_date']) . '</td>';
+                echo '<td class="text-center">' . $fmtDate($r['expiry_date']) . '</td>';
+                echo '<td class="text-center">' . htmlspecialchars($r['uom']) . '</td>';
+                echo '<td class="text-center">' . htmlspecialchars($r['packing']) . '</td>';
+                echo '<td class="text-center int-fmt">' . htmlspecialchars((string) $r['pack_size']) . '</td>';
+                echo '<td class="text-right num-fmt bg-light-blue">' . $r['opening_stock'] . '</td>';
+                echo '<td class="text-right num-fmt bg-light-blue">' . $r['inbound_stock'] . '</td>';
+                echo '<td class="text-right int-fmt bg-light-yellow bold">' . $r['inbound_units'] . '</td>';
+                echo '<td class="text-right num-fmt bg-light-yellow">' . $r['outbound_stock'] . '</td>';
+                echo '<td class="text-right num-fmt bg-light-green bold">' . $r['balance_stock'] . '</td>';
+                echo '<td class="text-center">' . $days . '</td>';
+                echo '</tr>';
             }
 
             echo '</tbody>';
@@ -2873,7 +2905,7 @@ $item->hold_stock ? 'Yes' : 'No',
         $callback = function() use ($ledgerEntries, $srcLabel) {
             $file = fopen('php://output', 'w');
             
-            // Header row — matches inbound export structure
+            // Header row Ã¢â‚¬â€ matches inbound export structure
             fputcsv($file, [
                 'Date', 'Item Code', 'Product Name', 'Warehouse', 'Category', 'UOM',
                 'IBD', 'PO', 'Vendor Batch', 'SAP Batch', 'Packing', 'Pack Size',

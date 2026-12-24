@@ -95,7 +95,11 @@
     <div class="card-body p-3">
         <form id="warehouseStockFilterForm" class="mb-0">
             <div class="row g-2">
-                <div class="col-md-3">
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold small">Search</label>
+                    <input type="text" name="search" id="filter_search" class="form-control form-control-sm" placeholder="Item code, name, batch, location...">
+                </div>
+                <div class="col-md-2">
                     <label class="form-label fw-semibold small">Warehouse</label>
                     <select name="warehouse_id" id="filter_warehouse" class="form-select form-select-sm filter-field">
                         <option value="">All Warehouses</option>
@@ -104,7 +108,7 @@
                         @endforeach
                     </select>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label class="form-label fw-semibold small">Product</label>
                     <select name="product_id" id="filter_product" class="form-select form-select-sm filter-field">
                         <option value="">All Products</option>
@@ -392,6 +396,12 @@ $(document).ready(function() {
         applyFilters();
     });
 
+    // Search with debounce
+    $('#filter_search').on('keyup', function() {
+        clearTimeout(window.filterTimeout);
+        window.filterTimeout = setTimeout(applyFilters, 500);
+    });
+
     $(document).on('click', '.quick-view-btn', function() {
         const btn = $(this);
         $('#mdl_item_code').text(btn.data('item_code'));
@@ -411,6 +421,7 @@ $(document).ready(function() {
 
     function applyFilters() {
         const formData = {
+            search: $('#filter_search').val(),
             warehouse_id: $('#filter_warehouse').val(),
             product_id: $('#filter_product').val(),
             date_from: $('#filter_date_from').val(),
