@@ -39,7 +39,7 @@
 
 {{-- Summary Cards --}}
 <div class="row g-3 mb-4">
-    <div class="col-md col-sm-6">
+    <div class="col-xl-3 col-md-4 col-sm-6">
         <div class="card border-0 shadow-sm h-100 bg-primary bg-opacity-10">
             <div class="card-body text-center py-3">
                 <i class="bi bi-box-seam text-primary fs-4"></i>
@@ -48,7 +48,34 @@
             </div>
         </div>
     </div>
-    <div class="col-md col-sm-6">
+    <div class="col-xl-3 col-md-4 col-sm-6">
+        <div class="card border-0 shadow-sm h-100 bg-dark bg-opacity-10">
+            <div class="card-body text-center py-3">
+                <i class="bi bi-buildings text-dark fs-4"></i>
+                <h6 class="text-muted mb-1 small">Warehouses</h6>
+                <h4 class="mb-0 fw-bold text-dark" id="summaryWarehouses">{{ $summary['total_warehouses'] }}</h4>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-4 col-sm-6">
+        <div class="card border-0 shadow-sm h-100 bg-danger bg-opacity-10">
+            <div class="card-body text-center py-3">
+                <i class="bi bi-pallet text-danger fs-4"></i>
+                <h6 class="text-muted mb-1 small">Total Pallets</h6>
+                <h4 class="mb-0 fw-bold text-danger" id="summaryPallets">{{ number_format($summary['total_pallets']) }}</h4>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-4 col-sm-6">
+        <div class="card border-0 shadow-sm h-100 bg-success bg-opacity-10">
+            <div class="card-body text-center py-3">
+                <i class="bi bi-check-circle text-success fs-4"></i>
+                <h6 class="text-muted mb-1 small">Total Warehouse Qty</h6>
+                <h4 class="mb-0 fw-bold text-success" id="summaryWarehouseQty">{{ number_format($summary['total_warehouse_qty'], 2) }}</h4>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-4 col-sm-6">
         <div class="card border-0 shadow-sm h-100 bg-secondary bg-opacity-10">
             <div class="card-body text-center py-3">
                 <i class="bi bi-archive text-secondary fs-4"></i>
@@ -57,7 +84,7 @@
             </div>
         </div>
     </div>
-    <div class="col-md col-sm-6">
+    <div class="col-xl-3 col-md-4 col-sm-6">
         <div class="card border-0 shadow-sm h-100 bg-info bg-opacity-10">
             <div class="card-body text-center py-3">
                 <i class="bi bi-arrow-down-circle text-info fs-4"></i>
@@ -66,21 +93,12 @@
             </div>
         </div>
     </div>
-    <div class="col-md col-sm-6">
+    <div class="col-xl-3 col-md-4 col-sm-6">
         <div class="card border-0 shadow-sm h-100 bg-warning bg-opacity-10">
             <div class="card-body text-center py-3">
                 <i class="bi bi-arrow-up-circle text-warning fs-4"></i>
                 <h6 class="text-muted mb-1 small">Outbound</h6>
                 <h4 class="mb-0 fw-bold text-warning" id="summaryOutbound">{{ number_format($summary['total_outbound'], 2) }}</h4>
-            </div>
-        </div>
-    </div>
-    <div class="col-md col-sm-6">
-        <div class="card border-0 shadow-sm h-100 bg-success bg-opacity-10">
-            <div class="card-body text-center py-3">
-                <i class="bi bi-check-circle text-success fs-4"></i>
-                <h6 class="text-muted mb-1 small">Balance</h6>
-                <h4 class="mb-0 fw-bold text-success" id="summaryBalance">{{ number_format($summary['total_balance'], 2) }}</h4>
             </div>
         </div>
     </div>
@@ -506,10 +524,12 @@ $(document).ready(function() {
 
                 // Update summaries
                 updateElement('#summaryProducts', doc);
+                updateElement('#summaryWarehouses', doc);
+                updateElement('#summaryPallets', doc);
+                updateElement('#summaryWarehouseQty', doc);
                 updateElement('#summaryOpening', doc);
                 updateElement('#summaryInbound', doc);
                 updateElement('#summaryOutbound', doc);
-                updateElement('#summaryBalance', doc);
                 updateElement('#totalCount', doc);
                 updateElement('#footerOpening', doc);
                 updateElement('#footerInbound', doc);

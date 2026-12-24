@@ -1352,6 +1352,80 @@ $item->hold_stock ? 'Yes' : 'No',
     }
 
     /**
+     * Active warehouse stock summary (current balance > 0) for All Stocks cards.
+     * Mirrors Warehouse Stock report's Warehouses, Total Pallets and Total Balance.
+     */
+    private function buildActiveWarehouseSummary(Request $request): array
+    {
+        $query = DB::table('stock_in_items')
+            ->join('products', 'stock_in_items.product_id', '=', 'products.id')
+            ->join('warehouses', 'stock_in_items.warehouse_id', '=', 'warehouses.id')
+            ->where('stock_in_items.balance_quantity', '>', 0.0001)
+            ->select(
+                'stock_in_items.product_id',
+                'stock_in_items.warehouse_id',
+                'stock_in_items.balance_quantity',
+                'stock_in_items.pallets_used',
+                'stock_in_items.pack_size_snapshot',
+                'products.cartons_per_pallet'
+            );
+
+        if ($request->filled('warehouse_id')) {
+            $query->where('stock_in_items.warehouse_id', $request->warehouse_id);
+        }
+        if ($request->filled('product_id')) {
+            $query->where('stock_in_items.product_id', $request->product_id);
+        }
+        if ($request->filled('category_id')) {
+            $query->where('products.product_category_id', $request->category_id);
+        }
+        if ($request->filled('search')) {
+            $search = trim($request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('products.item_code', 'like', '%' . $search . '%')
+                    ->orWhere('products.name', 'like', '%' . $search . '%')
+                    ->orWhere('stock_in_items.sap_batch', 'like', '%' . $search . '%')
+                    ->orWhere('stock_in_items.vendor_batch', 'like', '%' . $search . '%')
+                    ->orWhere('stock_in_items.po_no', 'like', '%' . $search . '%');
+            });
+        }
+        if ($request->filled('date_from')) {
+            $query->whereDate('stock_in_items.created_at', '>=', $request->date_from);
+        }
+        if ($request->filled('date_to')) {
+            $query->whereDate('stock_in_items.created_at', '<=', $request->date_to);
+        }
+
+        $items = $query->get();
+        $totalPallets = 0;
+
+        foreach ($items as $item) {
+            $balance = (float) $item->balance_quantity;
+            if ($balance <= 0.0001) {
+                continue;
+            }
+
+            $maxPerPallet = (int) ($item->cartons_per_pallet ?? 0);
+            $palletsUsed = (int) ($item->pallets_used ?? 0);
+
+            if ($maxPerPallet > 0 && $palletsUsed > 0) {
+                $packSize = (float) $item->pack_size_snapshot > 0 ? (float) $item->pack_size_snapshot : 1;
+                $remainingCartons = (int) ceil($balance / $packSize);
+                $computed = (int) ceil($remainingCartons / $maxPerPallet);
+                $totalPallets += max(1, min($computed, $palletsUsed));
+            } else {
+                $totalPallets += $palletsUsed;
+            }
+        }
+
+        return [
+            'total_warehouses' => $items->unique('warehouse_id')->count(),
+            'total_pallets' => $totalPallets,
+            'total_warehouse_qty' => (float) $items->sum('balance_quantity'),
+        ];
+    }
+
+    /**
      * All Stocks Report - Batch-wise stock overview
      */
     public function allStocks(Request $request)
@@ -1361,6 +1435,7 @@ $item->hold_stock ? 'Yes' : 'No',
         $categories = \App\Models\ProductCategory::orderBy('name')->get();
 
         $stockReport = $this->buildBatchWiseStockReport($request);
+        $activeSummary = $this->buildActiveWarehouseSummary($request);
 
         $summary = [
             'total_products' => $stockReport->unique('product_id')->count(),
@@ -1369,6 +1444,9 @@ $item->hold_stock ? 'Yes' : 'No',
             'total_inbound' => $stockReport->sum('inbound_stock'),
             'total_outbound' => $stockReport->sum('outbound_stock'),
             'total_balance' => $stockReport->sum('balance_stock'),
+            'total_warehouses' => $activeSummary['total_warehouses'],
+            'total_pallets' => $activeSummary['total_pallets'],
+            'total_warehouse_qty' => $activeSummary['total_warehouse_qty'],
         ];
 
         return view('reports.all_stocks', compact('stockReport', 'warehouses', 'products', 'categories', 'summary'));
