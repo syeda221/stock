@@ -1493,6 +1493,7 @@ $item->hold_stock ? 'Yes' : 'No',
             ->leftJoin('warehouse_rows', 'stock_in_items.warehouse_row_id', '=', 'warehouse_rows.id')
             ->leftJoin('product_categories', 'products.product_category_id', '=', 'product_categories.id')
             ->leftJoin('uoms', 'products.uom_id', '=', 'uoms.id')
+            ->leftJoin('packing_types', 'products.packing_type_id', '=', 'packing_types.id')
             ->where('stock_in_items.balance_quantity', '>', 0.001)
             ->select(
                 'stock_in_items.id',
@@ -1500,6 +1501,7 @@ $item->hold_stock ? 'Yes' : 'No',
                 'products.name as product_name',
                 'product_categories.name as category_name',
                 'uoms.name as uom_name',
+                'packing_types.name as packing_name',
                 'warehouses.name as warehouse_name',
                 'warehouse_rows.row_name as row_name',
                 'stock_in_items.sap_batch',
@@ -1604,6 +1606,9 @@ $item->hold_stock ? 'Yes' : 'No',
             echo '<th>IBD #</th>';
             echo '<th>MFG Date</th>';
             echo '<th>Expiry Date</th>';
+            echo '<th>UOM</th>';
+            echo '<th>Packing</th>';
+            echo '<th>Pack Size</th>';
             echo '<th>QC Status</th>';
             echo '<th>Available Units</th>';
             echo '<th>Balance Stock</th>';
@@ -1615,6 +1620,9 @@ $item->hold_stock ? 'Yes' : 'No',
                 $units = $item->pack_size > 0 ? round($item->quantity / $item->pack_size) : 0;
                 $mfg = $item->mfg_date ? \Carbon\Carbon::parse($item->mfg_date)->format('d.m.Y') : 'Ã¢â‚¬â€';
                 $exp = $item->expiry_date ? \Carbon\Carbon::parse($item->expiry_date)->format('d.m.Y') : 'Ã¢â‚¬â€';
+                $packSize = $item->pack_size !== null
+                    ? rtrim(rtrim(number_format((float) $item->pack_size, 3, '.', ''), '0'), '.')
+                    : '';
 
                 echo '<tr>';
                 echo '<td class="text-center font-monospace">' . htmlspecialchars($item->item_code) . '</td>';
@@ -1628,6 +1636,9 @@ $item->hold_stock ? 'Yes' : 'No',
                 echo '<td class="text-center">' . htmlspecialchars($item->ibd_no ?? 'Ã¢â‚¬â€') . '</td>';
                 echo '<td class="text-center">' . $mfg . '</td>';
                 echo '<td class="text-center">' . $exp . '</td>';
+                echo '<td class="text-center">' . htmlspecialchars($item->uom_name ?? '-') . '</td>';
+                echo '<td class="text-center">' . htmlspecialchars($item->packing_name ?? '-') . '</td>';
+                echo '<td class="text-center">' . htmlspecialchars($packSize !== '' ? $packSize : '-') . '</td>';
                 echo '<td class="text-center">' . htmlspecialchars(ucfirst($item->quality_clearance)) . '</td>';
                 echo '<td class="text-right int-fmt bold bg-light-green">' . $units . '</td>';
                 echo '<td class="text-right num-fmt bold bg-light-green">' . $item->quantity . '</td>';
