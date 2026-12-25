@@ -28,7 +28,7 @@ class WarehouseRowFifo
      */
     public static function usedPalletsPerRow(int $warehouseId, ?int $ignoreStockInId = null, array $ignoreItemIds = []): array
     {
-        $query = StockInItem::with('product')
+        $query = StockInItem::withoutGlobalScope('active_product_group')->with(['product' => fn($q) => $q->withoutGlobalScope('active_product_group')])
             ->where('warehouse_id', $warehouseId)
             ->where('balance_quantity', '>', 0)
             ->whereNotNull('warehouse_row_id');
@@ -103,7 +103,7 @@ class WarehouseRowFifo
         if ($preloadedItems !== null) {
             $items = $preloadedItems;
         } else {
-            $query = StockInItem::with('product')
+            $query = StockInItem::withoutGlobalScope('active_product_group')->with(['product' => fn($q) => $q->withoutGlobalScope('active_product_group')])
                 ->where('warehouse_row_id', $rowId)
                 ->where('balance_quantity', '>', 0);
 
@@ -233,7 +233,7 @@ class WarehouseRowFifo
             if ($allRows->isEmpty()) continue;
 
             // Preload all active items for this warehouse in ONE query with product eagerly loaded
-            $itemsQuery = StockInItem::with('product')
+            $itemsQuery = StockInItem::withoutGlobalScope('active_product_group')->with(['product' => fn($q) => $q->withoutGlobalScope('active_product_group')])
                 ->where('warehouse_id', $wh->id)
                 ->where('balance_quantity', '>', 0)
                 ->whereNotNull('warehouse_row_id');

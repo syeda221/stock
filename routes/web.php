@@ -241,6 +241,9 @@ Route::middleware('auth')->group(function () {
     Route::put('/outbound/{stockOut}', [OutboundController::class, 'update'])->name('outbound.update')->middleware('permission:outbound-edit');
     Route::delete('/outbound/{stockOut}', [OutboundController::class, 'destroy'])->name('outbound.destroy')->middleware('permission:outbound-delete');
 
+    // Global Stock Group Switch (RM / PM / FG)
+    Route::post('/set-active-stock-group', [DashboardController::class, 'setActiveGroup'])->name('active-stock-group.set');
+
     // Reporting Routes
     Route::prefix('reports')->name('reports.')->group(function () {
         Route::get('/inbound', [ReportController::class, 'inbound'])->name('inbound')->middleware('permission:report-inbound');
@@ -260,6 +263,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/current-stock/export', [ReportController::class, 'currentStockExport'])->name('current-stock.export')->middleware('permission:report-all-stocks');
         Route::get('/stock-ledger', [ReportController::class, 'stockLedger'])->name('stock-ledger')->middleware('permission:report-stock-ledger');
         Route::get('/stock-ledger/export', [ReportController::class, 'stockLedgerExport'])->name('stock-ledger.export')->middleware('permission:report-stock-ledger');
+        Route::get('/cycle-count', [ReportController::class, 'cycleCount'])->name('cycle-count')->middleware('permission:report-all-stocks|report-warehouse-stock|report-stock-ledger');
+        Route::get('/cycle-count/export', [ReportController::class, 'cycleCountExport'])->name('cycle-count.export')->middleware('permission:report-all-stocks|report-warehouse-stock|report-stock-ledger');
         Route::get('/stock-details/{product}', [ReportController::class, 'stockDetails'])->name('stock-details')->middleware('permission:report-all-stocks');
         // PDF endpoints for individual entries
         Route::get('/inbound/{stockIn}/pdf', [ReportController::class, 'inboundPdf'])->name('inbound.pdf')->middleware('permission:report-inbound|report-stock-ledger|inbound-print|inbound-invoice');

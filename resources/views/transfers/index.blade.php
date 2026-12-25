@@ -303,7 +303,7 @@ body, .trf-page * { font-family: 'Inter', sans-serif; }
             <div class="d-flex flex-wrap gap-4 align-items-center justify-content-between">
                 <div class="d-flex flex-wrap gap-4">
                     <div>
-                        <div class="small text-muted fw-semibold">Selected Batches</div>
+                        <div class="small text-muted fw-semibold">Selected Pallets</div>
                         <div class="fw-bold fs-5 text-primary" id="sel_batch_count">0</div>
                     </div>
                     <div>
@@ -487,7 +487,7 @@ body, .trf-page * { font-family: 'Inter', sans-serif; }
 const warehouseDataMap = @json($warehouses);
 let activeProductLocations = [];
 let activeProduct = null;
-let selectedBatches = {}; // { batch_id: { loc, units } }
+let selectedPallets = {}; // { "batchId:palletIndex": { loc, pallet_index, pallet_code, units, qty } }
 let destinationChoice = null; // { warehouse_id, row_id, pallet_start, label }
 
 // ─── STEP MANAGEMENT ────────────────────────────────────────────────────
@@ -522,8 +522,9 @@ $(document).ready(function() {
 
     $('#select_product').on('change', function() {
         const productId = $(this).val();
-        selectedBatches = {};
+        selectedPallets = {};
         destinationChoice = null;
+        $('#select_all_batches').prop('checked', false);
 
         if (!productId) {
             $('#locations_wrapper').addClass('d-none');
@@ -564,12 +565,16 @@ $(document).ready(function() {
             });
     });
 
-    // Select-all checkbox
+    // Select-all checkbox (selects/deselects all individual pallets across all rows)
     $('#select_all_batches').on('change', function() {
         const checked = this.checked;
         document.querySelectorAll('.batch-check').forEach(cb => {
             cb.checked = checked;
-            handleBatchCheck(cb);
+            cb.indeterminate = false;
+        });
+        document.querySelectorAll('.pallet-check').forEach(pcb => {
+            pcb.checked = checked;
+            handlePalletCheck(pcb, false);
         });
         updateSelectionBar();
     });
@@ -597,19 +602,31 @@ function renderLocationsTable(locations) {
     let html = '';
     locations.forEach((loc, idx) => {
         const qcHtml = getQcBadge(loc.quality_clearance);
-        const palletHtml = loc.pallet_breakdown.map(pb =>
-            `<div class="pallet-sub-row">
+        const palletHtml = loc.pallet_breakdown.map(pb => {
+            const pKey = `${loc.batch_id}:${pb.pallet_index}`;
+            return `<label class="pallet-sub-row mb-1" style="cursor:pointer;">
+                <input type="checkbox" class="form-check-input pallet-check me-1"
+                       style="width:15px;height:15px;"
+                       data-key="${pKey}"
+                       data-batch-id="${loc.batch_id}"
+                       data-pallet-index="${pb.pallet_index}"
+                       data-pallet-code="${pb.pallet_code}"
+                       data-units="${pb.units}"
+                       data-qty="${pb.qty}"
+                       onchange="handlePalletCheck(this, true);">
                 <span class="pallet-badge"><i class="bi bi-grid-3x2-gap-fill me-1"></i>${pb.pallet_code}</span>
-                <span class="text-muted">${pb.qty} CTN</span>
-                <span class="text-success fw-semibold">${pb.units} units</span>
-            </div>`
-        ).join('');
+                <span class="text-muted">${parseFloat(pb.qty).toLocaleString()} CTN</span>
+                <span class="text-success fw-semibold">${parseInt(pb.units).toLocaleString()} units</span>
+            </label>`;
+        }).join('');
 
         html += `
         <tr class="batch-row" id="row-${loc.batch_id}">
             <td>
-                <input type="checkbox" class="form-check-input batch-check" 
-                       data-batch-id="${loc.batch_id}" 
+                <input type="checkbox" class="form-check-input batch-check"
+                       id="batch-check-${loc.batch_id}"
+                       data-batch-id="${loc.batch_id}"
+                       title="Select all pallets in this batch"
                        onchange="handleBatchCheck(this); updateSelectionBar();">
             </td>
             <td>
@@ -618,7 +635,7 @@ function renderLocationsTable(locations) {
             </td>
             <td>
                 <div style="font-size:12.5px;">${palletHtml}</div>
-                <div class="small text-muted mt-1">Range: <strong class="text-primary">${loc.pallet_range}</strong></div>
+                <div class="small text-muted mt-1">Range: <strong class="text-primary">${loc.pallet_range}</strong> <span class="text-muted">(${loc.pallet_breakdown.length} pallet${loc.pallet_breakdown.length > 1 ? 's' : ''})</span></div>
             </td>
             <td class="small fw-semibold text-secondary">${loc.mfg_date}</td>
             <td>
@@ -657,36 +674,108 @@ function isExpired(dateStr) {
     } catch(e) { return false; }
 }
 
-// ─── HANDLE BATCH CHECK ──────────────────────────────────────────────────
-function handleBatchCheck(cb) {
-    const batchId = parseInt(cb.dataset.batchId);
+// ─── HANDLE INDIVIDUAL PALLET CHECK ──────────────────────────────────────
+function handlePalletCheck(pcb, syncParent) {
+    const key = pcb.dataset.key;
+    const batchId = parseInt(pcb.dataset.batchId);
     const loc = activeProductLocations.find(l => l.batch_id === batchId);
     if (!loc) return;
 
-    const row = document.getElementById('row-' + batchId);
-    if (cb.checked) {
-        selectedBatches[batchId] = { loc: loc, units: loc.units_available };
-        if (row) row.classList.add('row-selected');
+    if (pcb.checked) {
+        selectedPallets[key] = {
+            loc: loc,
+            batch_id: batchId,
+            pallet_index: parseInt(pcb.dataset.palletIndex),
+            pallet_code: pcb.dataset.palletCode,
+            units: parseFloat(pcb.dataset.units) || 0,
+            qty: parseFloat(pcb.dataset.qty) || 0
+        };
     } else {
-        delete selectedBatches[batchId];
-        if (row) row.classList.remove('row-selected');
+        delete selectedPallets[key];
     }
+
+    if (syncParent) {
+        syncBatchCheckboxState(batchId);
+        updateSelectionBar();
+    }
+}
+
+function syncBatchCheckboxState(batchId) {
+    const allInBatch = document.querySelectorAll(`.pallet-check[data-batch-id="${batchId}"]`);
+    const checkedInBatch = document.querySelectorAll(`.pallet-check[data-batch-id="${batchId}"]:checked`);
+    const batchCb = document.getElementById('batch-check-' + batchId);
+    const row = document.getElementById('row-' + batchId);
+
+    if (batchCb) {
+        batchCb.checked = allInBatch.length > 0 && checkedInBatch.length === allInBatch.length;
+        batchCb.indeterminate = checkedInBatch.length > 0 && checkedInBatch.length < allInBatch.length;
+    }
+    if (row) {
+        row.classList.toggle('row-selected', checkedInBatch.length > 0);
+    }
+
+    const allPallets = document.querySelectorAll('.pallet-check');
+    const allChecked = document.querySelectorAll('.pallet-check:checked');
+    const masterCb = document.getElementById('select_all_batches');
+    if (masterCb) {
+        masterCb.checked = allPallets.length > 0 && allChecked.length === allPallets.length;
+        masterCb.indeterminate = allChecked.length > 0 && allChecked.length < allPallets.length;
+    }
+}
+
+// ─── HANDLE BATCH CHECK (select/deselect all pallets in that batch) ──────
+function handleBatchCheck(cb) {
+    const batchId = parseInt(cb.dataset.batchId);
+    const checked = cb.checked;
+    cb.indeterminate = false;
+
+    document.querySelectorAll(`.pallet-check[data-batch-id="${batchId}"]`).forEach(pcb => {
+        pcb.checked = checked;
+        handlePalletCheck(pcb, false);
+    });
+
+    const row = document.getElementById('row-' + batchId);
+    if (row) row.classList.toggle('row-selected', checked);
+}
+
+// Helper: group selectedPallets by batch_id for summary & submission
+function getGroupedSelectedBatches() {
+    const grouped = {};
+    Object.values(selectedPallets).forEach(p => {
+        if (!grouped[p.batch_id]) {
+            grouped[p.batch_id] = {
+                loc: p.loc,
+                batch_id: p.batch_id,
+                units: 0,
+                qty: 0,
+                pallet_codes: [],
+                pallet_count: 0,
+                is_full_batch: false
+            };
+        }
+        grouped[p.batch_id].units += p.units;
+        grouped[p.batch_id].qty += p.qty;
+        grouped[p.batch_id].pallet_codes.push(p.pallet_code);
+        grouped[p.batch_id].pallet_count += 1;
+    });
+    Object.values(grouped).forEach(g => {
+        g.is_full_batch = g.pallet_count >= (g.loc.pallet_breakdown ? g.loc.pallet_breakdown.length : 1);
+    });
+    return Object.values(grouped);
 }
 
 // ─── SELECTION BAR UPDATE ────────────────────────────────────────────────
 function updateSelectionBar() {
-    const batchIds = Object.keys(selectedBatches);
-    const count = batchIds.length;
+    const palletEntries = Object.values(selectedPallets);
+    const count = palletEntries.length;
     let totalUnits = 0, totalQty = 0;
 
-    batchIds.forEach(id => {
-        const b = selectedBatches[id];
-        totalUnits += b.units;
-        totalQty += b.loc.balance_quantity;
+    palletEntries.forEach(p => {
+        totalUnits += p.units;
+        totalQty += p.qty;
     });
 
-    const cpp = activeProduct ? activeProduct.cartons_per_pallet : 1;
-    const palletsNeeded = totalUnits > 0 ? Math.ceil(totalUnits / cpp) : 0;
+    const palletsNeeded = count;
 
     document.getElementById('sel_batch_count').textContent = count;
     document.getElementById('sel_units_total').textContent = totalUnits.toLocaleString() + ' units';
@@ -699,18 +788,18 @@ function updateSelectionBar() {
 
 // ─── NEXT STEP ───────────────────────────────────────────────────────────
 document.getElementById('btn_next_step').addEventListener('click', function() {
-    if (Object.keys(selectedBatches).length === 0) return;
+    if (Object.keys(selectedPallets).length === 0) return;
     goStep(2);
 });
 
 // ─── STEP 2: POPULATE SELECTED BATCHES SUMMARY ───────────────────────────
 function populateSelectedBatchesSummary() {
-    const cpp = activeProduct ? activeProduct.cartons_per_pallet : 1;
+    const groups = getGroupedSelectedBatches();
     let html = '';
     let i = 1;
-    Object.values(selectedBatches).forEach(b => {
-        const loc = b.loc;
-        const pallets = Math.ceil(b.units / cpp);
+    groups.forEach(g => {
+        const loc = g.loc;
+        const locLabel = g.pallet_codes.join(', ');
         html += `
         <tr>
             <td class="ps-3 fw-bold text-muted">${i++}</td>
@@ -718,23 +807,24 @@ function populateSelectedBatchesSummary() {
                 <div class="fw-bold text-dark" style="font-size:13px;">${loc.warehouse_name}</div>
                 <div class="small text-muted">${loc.row_name}</div>
             </td>
-            <td><span class="pallet-badge"><i class="bi bi-geo-alt me-1"></i>${loc.pallet_range}</span></td>
+            <td><span class="pallet-badge"><i class="bi bi-geo-alt me-1"></i>${locLabel}</span></td>
             <td class="small text-secondary">${loc.mfg_date}</td>
             <td class="small ${isExpired(loc.expiry_date) ? 'text-danger fw-bold' : 'text-secondary'}">${loc.expiry_date}</td>
-            <td class="text-end fw-bold text-success">${b.units.toLocaleString()}</td>
-            <td class="text-end fw-bold text-primary">${pallets}</td>
+            <td class="text-end fw-bold text-success">${g.units.toLocaleString()}</td>
+            <td class="text-end fw-bold text-primary">${g.pallet_count}</td>
         </tr>`;
     });
-    document.getElementById('selected_batches_tbody').innerHTML = html || '<tr><td colspan="7" class="text-center text-muted py-3">No batches selected.</td></tr>';
+    document.getElementById('selected_batches_tbody').innerHTML = html || '<tr><td colspan="7" class="text-center text-muted py-3">No pallets selected.</td></tr>';
 }
 
 // ─── LOAD AVAILABLE SPACES ───────────────────────────────────────────────
 function loadAvailableSpaces() {
-    const totalUnits = Object.values(selectedBatches).reduce((s, b) => s + b.units, 0);
-    const excludeIds = Object.keys(selectedBatches).join(',');
+    const groups = getGroupedSelectedBatches();
+    const totalUnits = groups.reduce((s, g) => s + g.units, 0);
+    // Only exclude batches where ALL pallets are being moved (partial transfers still occupy remaining pallets)
+    const excludeIds = groups.filter(g => g.is_full_batch).map(g => g.batch_id).join(',');
     const productId = activeProduct ? activeProduct.id : '';
-    const cpp = activeProduct ? activeProduct.cartons_per_pallet : 1;
-    const palletsNeeded = Math.ceil(totalUnits / cpp);
+    const palletsNeeded = Object.keys(selectedPallets).length;
 
     document.getElementById('pallets_needed_label').textContent = palletsNeeded + ' pallet(s)';
 
@@ -853,25 +943,28 @@ function confirmTransfer() {
     if (!destinationChoice) { Swal.fire('No Destination', 'Please select a destination location.', 'warning'); return; }
     if (!activeProduct) { Swal.fire('Error', 'No product selected.', 'error'); return; }
 
-    const batchList = Object.values(selectedBatches).map(b => ({
-        batch_id: b.loc.batch_id,
-        units: b.units
+    const groups = getGroupedSelectedBatches();
+    const batchList = groups.map(g => ({
+        batch_id: g.batch_id,
+        units: g.units,
+        pallet_codes: g.pallet_codes
     }));
 
-    if (batchList.length === 0) { Swal.fire('No Batches', 'No batches selected.', 'warning'); return; }
+    if (batchList.length === 0) { Swal.fire('No Pallets', 'No pallets selected.', 'warning'); return; }
 
     const remarks = document.getElementById('transfer_remarks').value;
     const wh = warehouseDataMap.find(w => w.id === destinationChoice.warehouse_id);
     const row = wh && wh.rows ? wh.rows.find(r => r.id === destinationChoice.row_id) : null;
     const palletCode = getPalletCodeJS(row ? row.row_name : '', destinationChoice.pallet_start - 1);
     const totalUnits = batchList.reduce((s, b) => s + b.units, 0);
+    const totalSelectedPallets = Object.keys(selectedPallets).length;
 
     Swal.fire({
         title: '⚡ Confirm Transfer',
         html: `
             <div class="text-start" style="font-size:14px;">
                 <div class="mb-2"><strong>Product:</strong> [${activeProduct.item_code}] ${activeProduct.name}</div>
-                <div class="mb-2"><strong>Batches:</strong> ${batchList.length}</div>
+                <div class="mb-2"><strong>Selected Pallets:</strong> ${totalSelectedPallets} (across ${batchList.length} batch${batchList.length > 1 ? 'es' : ''})</div>
                 <div class="mb-2"><strong>Total Units:</strong> <span class="text-success fw-bold">${totalUnits.toLocaleString()}</span></div>
                 <div class="mb-2"><strong>Destination:</strong> <span class="text-primary fw-bold">${wh ? wh.name : ''} — ${row ? row.row_name : ''}</span></div>
                 <div class="mb-2"><strong>Starting Pallet:</strong> <span class="text-primary fw-bold">${palletCode}</span></div>
@@ -913,7 +1006,7 @@ function confirmTransfer() {
                     confirmButtonText: 'Back to Transfers',
                     confirmButtonColor: '#0369a1',
                 }).then(() => {
-                    selectedBatches = {};
+                    selectedPallets = {};
                     destinationChoice = null;
                     activeProduct = null;
                     activeProductLocations = [];

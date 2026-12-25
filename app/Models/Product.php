@@ -2,10 +2,20 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Product extends Model
 {
+    protected static function booted()
+    {
+        static::addGlobalScope('active_product_group', function (Builder $builder) {
+            $groupId = \App\Support\ActiveStockGroup::id();
+            if ($groupId) {
+                $builder->where($builder->getModel()->getTable() . '.product_group_id', $groupId);
+            }
+        });
+    }
     protected $fillable = [
         'item_code',
         'name',

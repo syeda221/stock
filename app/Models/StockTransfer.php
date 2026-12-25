@@ -2,12 +2,23 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class StockTransfer extends Model
 {
     use HasFactory;
+
+    protected static function booted()
+    {
+        static::addGlobalScope('active_product_group', function (Builder $builder) {
+            \App\Support\ActiveStockGroup::scopeProductColumn(
+                $builder,
+                $builder->getModel()->getTable() . '.product_id'
+            );
+        });
+    }
 
     protected $fillable = [
         'transfer_no',

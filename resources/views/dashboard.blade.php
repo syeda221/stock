@@ -21,6 +21,48 @@
         </div>
     </div>
 
+    {{-- Global Working Stock Category Switch (RM / PM / FG) --}}
+    @php
+        $dashActiveGroupId = \App\Support\ActiveStockGroup::id();
+        $dashActiveGroup = \App\Support\ActiveStockGroup::current();
+        $dashStockGroups = \App\Support\ActiveStockGroup::all();
+    @endphp
+    @if($dashStockGroups->count() > 0)
+    <div class="col-12">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-primary bg-opacity-10 text-primary px-2 py-1">
+                        <i class="bi bi-funnel-fill me-1"></i>Working Category
+                    </span>
+                    <span class="small text-muted">
+                        @if($dashActiveGroup)
+                            Showing <strong>{{ $dashActiveGroup->name }}</strong> across all modules (Inbound, Outbound, Reports). Click again to uncheck.
+                        @else
+                            Showing <strong>All Categories</strong>. Check a category to filter the entire system.
+                        @endif
+                    </span>
+                </div>
+                <form action="{{ route('active-stock-group.set') }}" method="POST" class="d-flex flex-wrap align-items-center gap-2 mb-0">
+                    @csrf
+                    <input type="hidden" name="toggle" value="1">
+                    <button type="submit" name="product_group_id" value="all"
+                            class="btn btn-sm {{ !$dashActiveGroupId ? 'btn-primary fw-semibold' : 'btn-outline-secondary' }}">
+                        <i class="bi {{ !$dashActiveGroupId ? 'bi-check-square-fill' : 'bi-square' }} me-1"></i>All
+                    </button>
+                    @foreach($dashStockGroups as $grp)
+                        @php $isGrpActive = ($dashActiveGroupId === $grp->id); @endphp
+                        <button type="submit" name="product_group_id" value="{{ $grp->id }}"
+                                class="btn btn-sm {{ $isGrpActive ? 'btn-warning text-dark fw-bold' : 'btn-outline-secondary' }}">
+                            <i class="bi {{ $isGrpActive ? 'bi-check-square-fill' : 'bi-square' }} me-1"></i>{{ $grp->name }}
+                        </button>
+                    @endforeach
+                </form>
+            </div>
+        </div>
+    </div>
+    @endif
+
     @if($lowStockCount > 0 || $expiringCount > 0 || $qcPending > 0 || $expired > 0)
     <div class="col-12">
         <div class="row g-2">

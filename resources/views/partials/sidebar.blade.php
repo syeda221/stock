@@ -345,6 +345,16 @@
                 </li>
                 @endcan
 
+                @canany(['report-all-stocks', 'report-warehouse-stock', 'report-stock-ledger'])
+                <li class="nav-item">
+                    <a href="{{ route('reports.cycle-count') }}"
+                       class="nav-link px-3 py-2 sidebar-link {{ request()->routeIs('reports.cycle-count*') ? 'active' : '' }}">
+                        <i class="bi bi-clipboard2-check me-2"></i>
+                        <span>Cycle Count</span>
+                    </a>
+                </li>
+                @endcanany
+
                 @can('report-warehouse-capacity')
                 <li class="nav-item">
                     <a href="{{ route('reports.warehouse-capacity') }}"

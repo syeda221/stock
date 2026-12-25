@@ -17,6 +17,44 @@ use Carbon\Carbon;
 class DashboardController extends Controller
 {
     /**
+     * Switch active global stock group (RM / PM / FG) or clear to All.
+     */
+    public function setActiveGroup(Request $request)
+    {
+        $groupId = $request->input('product_group_id');
+
+        if ($groupId === null || $groupId === '' || $groupId === 'all') {
+            \App\Support\ActiveStockGroup::set(null);
+            $label = 'All Categories';
+        } else {
+            $group = \App\Models\ProductGroup::find((int) $groupId);
+            if ($group) {
+                // Clicking the already-active group unchecks it back to All
+                if ($request->boolean('toggle') && \App\Support\ActiveStockGroup::id() === $group->id) {
+                    \App\Support\ActiveStockGroup::set(null);
+                    $label = 'All Categories';
+                } else {
+                    \App\Support\ActiveStockGroup::set($group->id);
+                    $label = $group->name;
+                }
+            } else {
+                \App\Support\ActiveStockGroup::set(null);
+                $label = 'All Categories';
+            }
+        }
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'active_group_id' => \App\Support\ActiveStockGroup::id(),
+                'label' => $label,
+            ]);
+        }
+
+        return redirect()->back()->with('success', "Active stock category switched to: {$label}");
+    }
+
+    /**
      * Display the dashboard overview with inbound/outbound tracking.
      */
     public function index(Request $request)

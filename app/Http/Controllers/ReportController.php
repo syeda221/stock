@@ -1038,6 +1038,10 @@ $item->hold_stock ? 'Yes' : 'No',
             )
             ->where('stock_in_items.balance_quantity', '>', 0);
 
+        if ($activeGroupId = \App\Support\ActiveStockGroup::id()) {
+            $query->where('products.product_group_id', $activeGroupId);
+        }
+
         // Apply warehouse filter
         if ($request->filled('warehouse_id')) {
             $query->where('warehouses.id', $request->warehouse_id);
@@ -1465,6 +1469,7 @@ $item->hold_stock ? 'Yes' : 'No',
             ->leftJoin('product_categories', 'products.product_category_id', '=', 'product_categories.id')
             ->leftJoin('uoms', 'products.uom_id', '=', 'uoms.id')
             ->where('stock_in_items.balance_quantity', '>', 0.001)
+            ->when(\App\Support\ActiveStockGroup::id(), fn($q, $gid) => $q->where('products.product_group_id', $gid))
             ->select(
                 'stock_in_items.id',
                 'products.item_code',
@@ -1573,6 +1578,7 @@ $item->hold_stock ? 'Yes' : 'No',
             ->leftJoin('uoms', 'products.uom_id', '=', 'uoms.id')
             ->leftJoin('packing_types', 'products.packing_type_id', '=', 'packing_types.id')
             ->where('stock_in_items.balance_quantity', '>', 0.001)
+            ->when(\App\Support\ActiveStockGroup::id(), fn($q, $gid) => $q->where('products.product_group_id', $gid))
             ->select(
                 'stock_in_items.id',
                 'products.item_code',
@@ -2059,6 +2065,7 @@ $item->hold_stock ? 'Yes' : 'No',
         $inboundQuery = DB::table('stock_in_items')
             ->join('stock_ins', 'stock_in_items.stock_in_id', '=', 'stock_ins.id')
             ->join('products', 'stock_in_items.product_id', '=', 'products.id')
+            ->when(\App\Support\ActiveStockGroup::id(), fn($q, $gid) => $q->where('products.product_group_id', $gid))
             ->join('warehouses', 'stock_in_items.warehouse_id', '=', 'warehouses.id')
             ->leftJoin('product_categories', 'products.product_category_id', '=', 'product_categories.id')
             ->leftJoin('uoms', 'products.uom_id', '=', 'uoms.id')
@@ -2331,6 +2338,7 @@ $item->hold_stock ? 'Yes' : 'No',
         $outboundQuery = DB::table('stock_out_items')
             ->join('stock_outs', 'stock_out_items.stock_out_id', '=', 'stock_outs.id')
             ->join('products', 'stock_out_items.product_id', '=', 'products.id')
+            ->when(\App\Support\ActiveStockGroup::id(), fn($q, $gid) => $q->where('products.product_group_id', $gid))
             ->join('warehouses', 'stock_outs.warehouse_id', '=', 'warehouses.id')
             ->leftJoin('product_categories', 'products.product_category_id', '=', 'product_categories.id')
             ->leftJoin('uoms', 'products.uom_id', '=', 'uoms.id')
@@ -2545,6 +2553,7 @@ $item->hold_stock ? 'Yes' : 'No',
         $inboundQuery = DB::table('stock_in_items')
             ->join('stock_ins', 'stock_in_items.stock_in_id', '=', 'stock_ins.id')
             ->join('products', 'stock_in_items.product_id', '=', 'products.id')
+            ->when(\App\Support\ActiveStockGroup::id(), fn($q, $gid) => $q->where('products.product_group_id', $gid))
             ->join('warehouses', 'stock_in_items.warehouse_id', '=', 'warehouses.id')
             ->leftJoin('product_categories', 'products.product_category_id', '=', 'product_categories.id')
             ->leftJoin('uoms', 'products.uom_id', '=', 'uoms.id')
@@ -2825,6 +2834,7 @@ $item->hold_stock ? 'Yes' : 'No',
         $outboundQuery = DB::table('stock_out_items')
             ->join('stock_outs', 'stock_out_items.stock_out_id', '=', 'stock_outs.id')
             ->join('products', 'stock_out_items.product_id', '=', 'products.id')
+            ->when(\App\Support\ActiveStockGroup::id(), fn($q, $gid) => $q->where('products.product_group_id', $gid))
             ->join('warehouses', 'stock_outs.warehouse_id', '=', 'warehouses.id')
             ->leftJoin('product_categories', 'products.product_category_id', '=', 'product_categories.id')
             ->leftJoin('uoms', 'products.uom_id', '=', 'uoms.id')
@@ -3150,6 +3160,355 @@ $item->hold_stock ? 'Yes' : 'No',
         }
 
         return view('reports.warehouse_capacity', compact('reportData'));
+    }
+
+    /**
+     * Build Cycle Count rows: all locations/pallets where stock was picked/dispatched,
+     * showing current remaining balance (including 0 when fully emptied).
+     */
+    private function buildCycleCountRows(Request $request)
+    {
+        $activeGroupId = \App\Support\ActiveStockGroup::id();
+
+        // Find stock_out_items matching date/warehouse/search/group filters
+        $picksQuery = DB::table('stock_out_items')
+            ->join('stock_in_items', 'stock_out_items.stock_in_item_id', '=', 'stock_in_items.id')
+            ->join('products', 'stock_in_items.product_id', '=', 'products.id')
+            ->join('warehouses', 'stock_in_items.warehouse_id', '=', 'warehouses.id')
+            ->leftJoin('warehouse_rows', 'stock_in_items.warehouse_row_id', '=', 'warehouse_rows.id')
+            ->whereNotNull('stock_out_items.stock_in_item_id')
+            ->select(
+                'stock_out_items.stock_in_item_id',
+                'stock_out_items.pallet_position',
+                DB::raw('SUM(stock_out_items.dispatch_quantity) as filtered_qty_out'),
+                DB::raw('SUM(stock_out_items.units_dispatch) as filtered_units_out'),
+                DB::raw('MAX(stock_out_items.created_at) as last_picked_at')
+            )
+            ->groupBy('stock_out_items.stock_in_item_id', 'stock_out_items.pallet_position');
+
+        if ($activeGroupId) {
+            $picksQuery->where('products.product_group_id', $activeGroupId);
+        }
+        if ($request->filled('warehouse_id')) {
+            $picksQuery->where('stock_in_items.warehouse_id', $request->warehouse_id);
+        }
+        if ($request->filled('date_from')) {
+            $picksQuery->whereDate('stock_out_items.created_at', '>=', $request->date_from);
+        }
+        if ($request->filled('date_to')) {
+            $picksQuery->whereDate('stock_out_items.created_at', '<=', $request->date_to);
+        }
+        if ($request->filled('search')) {
+            $s = trim($request->search);
+            $picksQuery->where(function ($q) use ($s) {
+                $q->where('products.item_code', 'like', '%' . $s . '%')
+                  ->orWhere('products.name', 'like', '%' . $s . '%')
+                  ->orWhere('stock_in_items.vendor_batch', 'like', '%' . $s . '%')
+                  ->orWhere('stock_in_items.sap_batch', 'like', '%' . $s . '%')
+                  ->orWhere('warehouse_rows.row_name', 'like', '%' . $s . '%');
+            });
+        }
+
+        $picks = $picksQuery->get();
+        if ($picks->isEmpty()) {
+            return collect();
+        }
+
+        $stockInItemIds = $picks->pluck('stock_in_item_id')->unique()->values();
+
+        // Fetch full stock_in_items metadata
+        $inItems = DB::table('stock_in_items')
+            ->join('products', 'stock_in_items.product_id', '=', 'products.id')
+            ->join('warehouses', 'stock_in_items.warehouse_id', '=', 'warehouses.id')
+            ->leftJoin('warehouse_rows', 'stock_in_items.warehouse_row_id', '=', 'warehouse_rows.id')
+            ->whereIn('stock_in_items.id', $stockInItemIds)
+            ->select(
+                'stock_in_items.id',
+                'stock_in_items.product_id',
+                'products.item_code',
+                'products.name as product_name',
+                'products.pack_size as product_pack_size',
+                'products.cartons_per_pallet',
+                'warehouses.id as warehouse_id',
+                'warehouses.name as warehouse_name',
+                'warehouse_rows.id as row_id',
+                'warehouse_rows.row_name',
+                'warehouse_rows.pallet_capacity',
+                'stock_in_items.vendor_batch',
+                'stock_in_items.sap_batch',
+                'stock_in_items.mfg_date',
+                'stock_in_items.expiry_date',
+                'stock_in_items.pack_size_snapshot',
+                'stock_in_items.units_received',
+                'stock_in_items.pallets_used',
+                'stock_in_items.pallet_start',
+                'stock_in_items.total_quantity',
+                'stock_in_items.balance_quantity'
+            )
+            ->get()
+            ->keyBy('id');
+
+        // All-time dispatches per (stock_in_item_id, pallet_position) for exact remaining calculation
+        $allDispatches = DB::table('stock_out_items')
+            ->whereIn('stock_in_item_id', $stockInItemIds)
+            ->select(
+                'stock_in_item_id',
+                'pallet_position',
+                DB::raw('SUM(dispatch_quantity) as qty_out'),
+                DB::raw('SUM(units_dispatch) as units_out')
+            )
+            ->groupBy('stock_in_item_id', 'pallet_position')
+            ->get()
+            ->groupBy('stock_in_item_id');
+
+        $allTransfers = DB::table('stock_transfers')
+            ->whereIn('stock_in_item_id', $stockInItemIds)
+            ->select('stock_in_item_id', DB::raw('SUM(quantity) as qty_trf'))
+            ->groupBy('stock_in_item_id')
+            ->pluck('qty_trf', 'stock_in_item_id');
+
+        $rowLetterMap = \App\Models\WarehouseRow::getRowLetterMap();
+        $rowDigitsMap = \App\Models\WarehouseRow::getRowDigitsMap();
+
+        $picksByItem = $picks->groupBy('stock_in_item_id');
+        $cycleRows = collect();
+
+        foreach ($picksByItem as $itemId => $itemPicks) {
+            $entry = $inItems->get($itemId);
+            if (!$entry) {
+                continue;
+            }
+
+            $packSize = (float) ($entry->pack_size_snapshot ?: ($entry->product_pack_size ?: 1));
+            $totalUnits = (float) ($entry->units_received ?? 0);
+            $totalQty = (float) ($entry->total_quantity ?? 0);
+            $actualTotalBalance = (float) ($entry->balance_quantity ?? 0);
+
+            $palletsUsed = (int) ($entry->pallets_used ?? 0);
+            $palletStart = (int) ($entry->pallet_start ?? 1);
+
+            if ($entry->warehouse_id && $entry->row_name && $palletsUsed > 0) {
+                $mapKey = $entry->warehouse_id . '-' . $entry->row_name;
+                $rowLetter = $rowLetterMap[$mapKey] ?? '';
+                $whPrefix = \App\Models\Warehouse::getPrefix($entry->warehouse_id, $entry->warehouse_name, $entry->row_name);
+                $palletCapacity = (int) ($entry->pallet_capacity ?? 0);
+                $maxPerPallet = $entry->cartons_per_pallet ?? null;
+
+                $palletEnd = $palletStart + $palletsUsed - 1;
+                $numPallets = $palletEnd - $palletStart + 1;
+
+                $itemAllDispatches = $allDispatches->get($itemId, collect());
+                $transferOutTotal = (float) ($allTransfers->get($itemId) ?? 0);
+
+                $remainingUnits = $totalUnits;
+                $assignedQty = 0.0;
+                $palletClones = [];
+
+                for ($p = $palletStart; $p <= $palletEnd; $p++) {
+                    $isLast = ($p === $palletEnd);
+                    if ($maxPerPallet) {
+                        $perPalletUnits = min($maxPerPallet, $remainingUnits);
+                    } else {
+                        $perPalletUnits = $numPallets > 0 ? $totalUnits / $numPallets : $totalUnits;
+                    }
+                    $ratio = $totalUnits > 0 ? $perPalletUnits / $totalUnits : 0;
+                    $originalQty = $isLast ? max(0, $totalQty - $assignedQty) : round($ratio * $totalQty, 4);
+
+                    $pDispatch = $itemAllDispatches->firstWhere('pallet_position', $p);
+                    $qtyOut = $pDispatch ? (float) $pDispatch->qty_out : 0.0;
+
+                    if ($transferOutTotal > 0) {
+                        $canTake = min(max(0, $originalQty - $qtyOut), $transferOutTotal);
+                        $qtyOut += $canTake;
+                        $transferOutTotal -= $canTake;
+                    }
+
+                    $clone = (object) [
+                        'pallet_pos' => $p,
+                        'original_qty' => $originalQty,
+                        'balance_quantity' => max(0, $originalQty - $qtyOut),
+                    ];
+
+                    $displayP = ($palletCapacity > 0 && $p > $palletCapacity) ? $palletCapacity : $p;
+                    $psPadded = str_pad($displayP, $rowDigitsMap[$mapKey] ?? 3, '0', STR_PAD_LEFT);
+                    $clone->location = $rowLetter ? "{$whPrefix}.{$rowLetter}{$psPadded}" : "{$entry->row_name} - P{$p}";
+
+                    $remainingUnits = max(0, $remainingUnits - $perPalletUnits);
+                    $assignedQty += $originalQty;
+                    $palletClones[$p] = $clone;
+                }
+
+                // Reconcile per-pallet balances with actual stock_in_items.balance_quantity
+                $this->reconcileLedgerPalletBalances(array_values($palletClones), $actualTotalBalance);
+
+                // Determine which pallets were picked in the filtered window
+                $pickedPositions = [];
+                $hasNullPosition = false;
+                $nullPickInfo = null;
+                foreach ($itemPicks as $pk) {
+                    if ($pk->pallet_position !== null && isset($palletClones[(int) $pk->pallet_position])) {
+                        $pickedPositions[(int) $pk->pallet_position] = $pk;
+                    } else {
+                        $hasNullPosition = true;
+                        $nullPickInfo = $pk;
+                    }
+                }
+
+                if ($hasNullPosition && empty($pickedPositions)) {
+                    // Legacy dispatch without explicit pallet_position: include all pallets of this item that lost stock
+                    foreach ($palletClones as $p => $clone) {
+                        if ($clone->balance_quantity < $clone->original_qty - 0.0001 || $actualTotalBalance <= 0.0001) {
+                            $remQty = round((float) $clone->balance_quantity, 2);
+                            $remUnits = $packSize > 0 ? (int) round($remQty / $packSize) : (int) round($remQty);
+                            $dispQty = round(max(0, $clone->original_qty - $clone->balance_quantity), 2);
+                            $dispUnits = $packSize > 0 ? (int) round($dispQty / $packSize) : (int) round($dispQty);
+
+                            $cycleRows->push([
+                                'product_id'       => $entry->product_id,
+                                'item_code'        => $entry->item_code,
+                                'description'      => $entry->product_name,
+                                'warehouse_name'   => $entry->warehouse_name,
+                                'location'         => $clone->location,
+                                'vendor_batch'     => $entry->vendor_batch,
+                                'mfg_date'         => $entry->mfg_date,
+                                'expiry_date'      => $entry->expiry_date,
+                                'dispatched_units' => $dispUnits,
+                                'dispatched_qty'   => $dispQty,
+                                'remaining_units'  => $remUnits,
+                                'remaining_qty'    => $remQty,
+                                'last_picked_at'   => $nullPickInfo->last_picked_at ?? null,
+                            ]);
+                        }
+                    }
+                } else {
+                    foreach ($pickedPositions as $p => $pk) {
+                        $clone = $palletClones[$p];
+                        $remQty = round((float) $clone->balance_quantity, 2);
+                        $remUnits = $packSize > 0 ? (int) round($remQty / $packSize) : (int) round($remQty);
+
+                        $cycleRows->push([
+                            'product_id'       => $entry->product_id,
+                            'item_code'        => $entry->item_code,
+                            'description'      => $entry->product_name,
+                            'warehouse_name'   => $entry->warehouse_name,
+                            'location'         => $clone->location,
+                            'vendor_batch'     => $entry->vendor_batch,
+                            'mfg_date'         => $entry->mfg_date,
+                            'expiry_date'      => $entry->expiry_date,
+                            'dispatched_units' => (int) round((float) $pk->filtered_units_out),
+                            'dispatched_qty'   => round((float) $pk->filtered_qty_out, 2),
+                            'remaining_units'  => $remUnits,
+                            'remaining_qty'    => $remQty,
+                            'last_picked_at'   => $pk->last_picked_at,
+                        ]);
+                    }
+                }
+            } else {
+                // Non-palletized item
+                $remQty = round(max(0, $actualTotalBalance), 2);
+                $remUnits = $packSize > 0 ? (int) round($remQty / $packSize) : (int) round($remQty);
+                $dispQty = round((float) $itemPicks->sum('filtered_qty_out'), 2);
+                $dispUnits = (int) round((float) $itemPicks->sum('filtered_units_out'));
+
+                $cycleRows->push([
+                    'product_id'       => $entry->product_id,
+                    'item_code'        => $entry->item_code,
+                    'description'      => $entry->product_name,
+                    'warehouse_name'   => $entry->warehouse_name,
+                    'location'         => $entry->row_name ?: $entry->warehouse_name,
+                    'vendor_batch'     => $entry->vendor_batch,
+                    'mfg_date'         => $entry->mfg_date,
+                    'expiry_date'      => $entry->expiry_date,
+                    'dispatched_units' => $dispUnits,
+                    'dispatched_qty'   => $dispQty,
+                    'remaining_units'  => $remUnits,
+                    'remaining_qty'    => $remQty,
+                    'last_picked_at'   => $itemPicks->max('last_picked_at'),
+                ]);
+            }
+        }
+
+        return $cycleRows->sortBy([
+            ['last_picked_at', 'desc'],
+            ['location', 'asc'],
+        ])->values();
+    }
+
+    /**
+     * Cycle Count Report (screen)
+     */
+    public function cycleCount(Request $request)
+    {
+        $warehouses = \App\Models\Warehouse::orderBy('name')->get();
+        $cycleRows = $this->buildCycleCountRows($request);
+
+        $summary = [
+            'total_locations'        => $cycleRows->count(),
+            'total_products'         => $cycleRows->unique('product_id')->count(),
+            'total_dispatched_units' => $cycleRows->sum('dispatched_units'),
+            'total_remaining_units'  => $cycleRows->sum('remaining_units'),
+            'zero_locations'         => $cycleRows->where('remaining_units', '<=', 0)->count(),
+        ];
+
+        return view('reports.cycle_count', compact('cycleRows', 'warehouses', 'summary'));
+    }
+
+    /**
+     * Cycle Count Report (Excel Export)
+     */
+    public function cycleCountExport(Request $request)
+    {
+        $rows = $this->buildCycleCountRows($request);
+
+        $filename = 'cycle_count_report_' . date('Y-m-d_His') . '.xls';
+        $headers = [
+            'Content-Type'        => 'application/vnd.ms-excel; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Pragma'              => 'no-cache',
+            'Expires'             => '0',
+        ];
+
+        $callback = function () use ($rows) {
+            $fmtDate = fn($d) => $d ? \Carbon\Carbon::parse($d)->format('d.m.Y') : '—';
+
+            echo '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">';
+            echo '<head><meta http-equiv="Content-Type" content="text/html; charset=utf-8" />';
+            echo '<style>
+                table { border-collapse: collapse; font-family: Calibri, sans-serif; font-size: 11pt; }
+                th { background-color: #1e293b; color: #ffffff; font-weight: bold; border: 1px solid #c0c0c0; padding: 6px; text-align: center; }
+                td { border: 1px solid #e0e0e0; padding: 6px; }
+                .txt { mso-number-format:"\@"; }
+                .num-fmt { mso-number-format:"\#\,\#\#0\.00"; }
+                .int-fmt { mso-number-format:"\#\,\#\#0"; }
+                .zero { background-color: #fee2e2; color: #991b1b; font-weight: bold; }
+            </style></head><body><table><thead><tr>';
+            echo '<th>#</th><th>Item Code</th><th>Description</th><th>Warehouse</th><th>Location</th>';
+            echo '<th>Vendor Batch</th><th>MFG Date</th><th>Expiry Date</th>';
+            echo '<th>Dispatched Units</th><th>Quantity (Remaining Units)</th><th>Remaining Qty</th><th>Physical Count</th>';
+            echo '</tr></thead><tbody>';
+
+            foreach ($rows as $idx => $r) {
+                $zClass = $r['remaining_units'] <= 0 ? ' zero' : '';
+                echo '<tr>';
+                echo '<td style="text-align:center;">' . ($idx + 1) . '</td>';
+                echo '<td class="txt" style="text-align:center;">' . htmlspecialchars($r['item_code']) . '</td>';
+                echo '<td>' . htmlspecialchars($r['description']) . '</td>';
+                echo '<td>' . htmlspecialchars($r['warehouse_name']) . '</td>';
+                echo '<td class="txt" style="text-align:center;">' . htmlspecialchars($r['location']) . '</td>';
+                echo '<td class="txt" style="text-align:center;">' . htmlspecialchars($r['vendor_batch'] ?: '—') . '</td>';
+                echo '<td style="text-align:center;">' . $fmtDate($r['mfg_date']) . '</td>';
+                echo '<td style="text-align:center;">' . $fmtDate($r['expiry_date']) . '</td>';
+                echo '<td class="int-fmt" style="text-align:right;">' . $r['dispatched_units'] . '</td>';
+                echo '<td class="int-fmt' . $zClass . '" style="text-align:right;">' . $r['remaining_units'] . '</td>';
+                echo '<td class="num-fmt' . $zClass . '" style="text-align:right;">' . $r['remaining_qty'] . '</td>';
+                echo '<td></td>';
+                echo '</tr>';
+            }
+
+            echo '</tbody></table></body></html>';
+        };
+
+        return response()->stream($callback, 200, $headers);
     }
 }
 

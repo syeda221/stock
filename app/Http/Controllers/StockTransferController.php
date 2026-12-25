@@ -234,8 +234,9 @@ class StockTransferController extends Controller
             ->orderBy('name')
             ->get();
 
-        // Get occupied pallet positions per row using unified live pallet balances
-        $occupiedByRow = StockInItem::with('product')
+        // Get occupied pallet positions per row using unified live pallet balances (physical space across all groups)
+        $occupiedByRow = StockInItem::withoutGlobalScope('active_product_group')
+            ->with(['product' => fn($q) => $q->withoutGlobalScope('active_product_group')])
             ->where('balance_quantity', '>', 0)
             ->whereNotNull('warehouse_row_id')
             ->whereNotIn('id', $excludeBatchIds ?: [0])
@@ -457,14 +458,15 @@ class StockTransferController extends Controller
         abort_unless($this->canCreateTransfers(), 403);
 
         $request->validate([
-            'product_id'         => 'required|exists:products,id',
-            'to_warehouse_id'    => 'required|exists:warehouses,id',
-            'to_warehouse_row_id'=> 'required|exists:warehouse_rows,id',
-            'to_pallet_start'    => 'required|integer|min:1',
-            'batches'            => 'required|array|min:1',
-            'batches.*.batch_id' => 'required|exists:stock_in_items,id',
-            'batches.*.units'    => 'required|numeric|min:0.001',
-            'remarks'            => 'nullable|string|max:500',
+            'product_id'             => 'required|exists:products,id',
+            'to_warehouse_id'        => 'required|exists:warehouses,id',
+            'to_warehouse_row_id'    => 'required|exists:warehouse_rows,id',
+            'to_pallet_start'        => 'required|integer|min:1',
+            'batches'                => 'required|array|min:1',
+            'batches.*.batch_id'     => 'required|exists:stock_in_items,id',
+            'batches.*.units'        => 'required|numeric|min:0.001',
+            'batches.*.pallet_codes' => 'nullable|array',
+            'remarks'                => 'nullable|string|max:500',
         ]);
 
         try {
@@ -490,12 +492,20 @@ class StockTransferController extends Controller
                         throw new \Exception("Batch #{$sourceBatch->id}: Cannot transfer {$requestedUnits} units. Only {$availableUnits} available.");
                     }
 
-                    $fromLocationDisplay = $this->formatLocationPalletDisplay(
-                        $sourceBatch->warehouse, $sourceBatch->warehouseRow,
-                        $sourceBatch->pallet_start, $sourceBatch->pallets_used
-                    );
+                    $selectedPalletCodes = array_values(array_filter($batchReq['pallet_codes'] ?? []));
+                    if (!empty($selectedPalletCodes)) {
+                        $whLabel = $sourceBatch->warehouse->name ?? 'WH';
+                        $fromLocationDisplay = "{$whLabel} (" . implode(', ', $selectedPalletCodes) . ")";
+                    } else {
+                        $fromLocationDisplay = $this->formatLocationPalletDisplay(
+                            $sourceBatch->warehouse, $sourceBatch->warehouseRow,
+                            $sourceBatch->pallet_start, $sourceBatch->pallets_used
+                        );
+                    }
 
-                    $palletsNeeded = max(1, (int)ceil($requestedUnits / $cartonsPerPallet));
+                    $palletsNeeded = !empty($selectedPalletCodes)
+                        ? count($selectedPalletCodes)
+                        : max(1, (int)ceil($requestedUnits / $cartonsPerPallet));
 
                     // Assign to destination using cursor position
                     $splits = \App\Services\WarehouseRowFifo::assign(

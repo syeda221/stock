@@ -316,6 +316,30 @@
 
             <div class="ms-auto d-flex align-items-center gap-2 position-relative">
                 @php
+                    $activeGroupId = \App\Support\ActiveStockGroup::id();
+                    $stockGroups = \App\Support\ActiveStockGroup::all();
+                @endphp
+                @if($stockGroups->count() > 0)
+                <form action="{{ route('active-stock-group.set') }}" method="POST" class="d-none d-md-flex align-items-center gap-1 me-1" title="Global Stock Category Filter">
+                    @csrf
+                    <input type="hidden" name="toggle" value="1">
+                    <button type="submit" name="product_group_id" value="all"
+                            class="btn btn-sm rounded-pill px-2 py-1 {{ !$activeGroupId ? 'btn-primary fw-semibold' : 'btn-outline-light opacity-75' }}"
+                            style="font-size: 11px;">
+                        <i class="bi {{ !$activeGroupId ? 'bi-check-square-fill' : 'bi-square' }} me-1"></i>All
+                    </button>
+                    @foreach($stockGroups as $grp)
+                        @php $isGrpActive = ($activeGroupId === $grp->id); @endphp
+                        <button type="submit" name="product_group_id" value="{{ $grp->id }}"
+                                class="btn btn-sm rounded-pill px-2 py-1 {{ $isGrpActive ? 'btn-warning text-dark fw-bold' : 'btn-outline-light opacity-75' }}"
+                                style="font-size: 11px;">
+                            <i class="bi {{ $isGrpActive ? 'bi-check-square-fill' : 'bi-square' }} me-1"></i>{{ $grp->name }}
+                        </button>
+                    @endforeach
+                </form>
+                @endif
+
+                @php
                     $user = auth()->user();
                     $userName = $user ? $user->name : 'Guest';
                     $userRole = $user && $user->roles->count() > 0 ? $user->roles->pluck('name')->implode(', ') : 'No Role';

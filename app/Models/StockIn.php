@@ -2,10 +2,27 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class StockIn extends Model
 {
+    protected static function booted()
+    {
+        static::addGlobalScope('active_product_group', function (Builder $builder) {
+            $groupId = \App\Support\ActiveStockGroup::id();
+            if ($groupId) {
+                $table = $builder->getModel()->getTable();
+                $builder->whereExists(function ($sub) use ($table, $groupId) {
+                    $sub->select(\Illuminate\Support\Facades\DB::raw(1))
+                        ->from('stock_in_items')
+                        ->join('products', 'stock_in_items.product_id', '=', 'products.id')
+                        ->whereColumn('stock_in_items.stock_in_id', $table . '.id')
+                        ->where('products.product_group_id', $groupId);
+                });
+            }
+        });
+    }
     protected $fillable = [
         'user_id',
         'source_type',
