@@ -451,22 +451,26 @@ class StockTransferController extends Controller
     }
 
     /**
-     * Store multiple batch transfers in one wizard step
+     * Store multiple batch transfers across one or more destination locations
      */
     public function storeMulti(Request $request)
     {
         abort_unless($this->canCreateTransfers(), 403);
 
         $request->validate([
-            'product_id'             => 'required|exists:products,id',
-            'to_warehouse_id'        => 'required|exists:warehouses,id',
-            'to_warehouse_row_id'    => 'required|exists:warehouse_rows,id',
-            'to_pallet_start'        => 'required|integer|min:1',
-            'batches'                => 'required|array|min:1',
-            'batches.*.batch_id'     => 'required|exists:stock_in_items,id',
-            'batches.*.units'        => 'required|numeric|min:0.001',
-            'batches.*.pallet_codes' => 'nullable|array',
-            'remarks'                => 'nullable|string|max:500',
+            'product_id'                         => 'required|exists:products,id',
+            'destinations'                       => 'nullable|array|min:1',
+            'destinations.*.to_warehouse_id'     => 'required_with:destinations|exists:warehouses,id',
+            'destinations.*.to_warehouse_row_id' => 'required_with:destinations|exists:warehouse_rows,id',
+            'destinations.*.to_pallet_start'     => 'required_with:destinations|integer|min:1',
+            'to_warehouse_id'                    => 'required_without:destinations|exists:warehouses,id',
+            'to_warehouse_row_id'                => 'required_without:destinations|exists:warehouse_rows,id',
+            'to_pallet_start'                    => 'required_without:destinations|integer|min:1',
+            'batches'                            => 'required|array|min:1',
+            'batches.*.batch_id'                 => 'required|exists:stock_in_items,id',
+            'batches.*.units'                    => 'required|numeric|min:0.001',
+            'batches.*.pallet_codes'             => 'nullable|array',
+            'remarks'                            => 'nullable|string|max:500',
         ]);
 
         try {
@@ -474,11 +478,20 @@ class StockTransferController extends Controller
                 $product = Product::findOrFail($request->product_id);
                 $packSize = (float)($product->pack_size ?? 1);
                 $cartonsPerPallet = max(1, (int)($product->cartons_per_pallet ?? 1));
-                $toWarehouse = Warehouse::findOrFail($request->to_warehouse_id);
-                $toRow = WarehouseRow::findOrFail($request->to_warehouse_row_id);
-                $palletCursor = (int)$request->to_pallet_start;
 
+                $isMultiDest = $request->filled('destinations');
+                $destinations = $isMultiDest
+                    ? array_values($request->destinations)
+                    : [[
+                        'to_warehouse_id'     => $request->to_warehouse_id,
+                        'to_warehouse_row_id' => $request->to_warehouse_row_id,
+                        'to_pallet_start'     => $request->to_pallet_start,
+                    ]];
+
+                $simulatedOccupied = [];
                 $transferLogs = [];
+                $destIndex = 0;
+                $destCount = count($destinations);
 
                 foreach ($request->batches as $batchReq) {
                     $sourceBatch = StockInItem::with(['warehouse', 'warehouseRow', 'product'])
@@ -507,79 +520,137 @@ class StockTransferController extends Controller
                         ? count($selectedPalletCodes)
                         : max(1, (int)ceil($requestedUnits / $cartonsPerPallet));
 
-                    // Assign to destination using cursor position
-                    $splits = \App\Services\WarehouseRowFifo::assign(
-                        $request->to_warehouse_id,
-                        $palletsNeeded,
-                        $requestedUnits,
-                        $batchPackSize,
-                        true,
-                        $cartonsPerPallet,
-                        $request->to_warehouse_row_id,
-                        $palletCursor
-                    );
+                    $remainingPallets = $palletsNeeded;
+                    $remainingUnits   = $requestedUnits;
+                    $allowOverflow    = !$isMultiDest;
 
                     $sourceBatch->decrement('balance_quantity', $requestedQty);
 
-                    $destDisplays = [];
-                    foreach ($splits as $split) {
-                        $splitWh  = Warehouse::find($split['warehouse_id']);
-                        $splitRow = $split['warehouse_row_id'] ? WarehouseRow::find($split['warehouse_row_id']) : null;
-                        $destDisplays[] = $this->formatLocationPalletDisplay($splitWh, $splitRow, $split['pallet_start'], $split['pallets']);
+                    while ($remainingPallets > 0 && $destIndex < $destCount) {
+                        $dest = $destinations[$destIndex];
+                        $destWhId = (int)$dest['to_warehouse_id'];
+                        $destRowId = (int)$dest['to_warehouse_row_id'];
+                        $destPalletStart = max(1, (int)$dest['to_pallet_start']);
 
-                        StockInItem::create([
-                            'stock_in_id'        => $sourceBatch->stock_in_id,
-                            'warehouse_id'        => $split['warehouse_id'],
-                            'warehouse_row_id'    => $split['warehouse_row_id'],
-                            'pallet_start'        => $split['pallet_start'],
-                            'pallets_used'        => $split['pallets'],
-                            'product_id'          => $sourceBatch->product_id,
-                            'vendor_id'           => $sourceBatch->vendor_id,
-                            'units_received'      => $split['units'],
-                            'total_quantity'      => $split['qty'],
-                            'balance_quantity'    => $split['qty'],
-                            'vendor_batch'        => $sourceBatch->vendor_batch,
-                            'sap_batch'           => $sourceBatch->sap_batch,
-                            'po_no'               => $sourceBatch->po_no,
-                            'ibd_no'              => $sourceBatch->ibd_no,
-                            'mfg_date'            => $sourceBatch->mfg_date,
-                            'expiry_date'         => $sourceBatch->expiry_date,
-                            'sound_stock'         => $sourceBatch->sound_stock,
-                            'block_stock'         => $sourceBatch->block_stock,
-                            'hold_stock'          => $sourceBatch->hold_stock,
-                            'quality_clearance'   => $sourceBatch->quality_clearance,
-                            'qc_remarks'          => $sourceBatch->qc_remarks,
-                            'allow_expired_sale'  => $sourceBatch->allow_expired_sale,
-                            'pack_size_snapshot'  => $sourceBatch->pack_size_snapshot,
-                            'packing_snapshot'    => $sourceBatch->packing_snapshot,
-                            'uom_snapshot'        => $sourceBatch->uom_snapshot,
-                            'remarks'             => "Wizard transfer from {$fromLocationDisplay}. " . ($request->remarks ?? ''),
+                        $destRow = WarehouseRow::findOrFail($destRowId);
+                        $destRowCap = (int)($destRow->pallet_capacity ?? 0);
+
+                        // Calculate how many free pallets remain in this destination row from destPalletStart
+                        $freeBlocks = \App\Services\WarehouseRowFifo::getFreeBlocksForRow(
+                            $destRowId,
+                            $destRowCap,
+                            $simulatedOccupied
+                        );
+                        $availInDest = 0;
+                        foreach ($freeBlocks as $block) {
+                            $bEnd = $block['start'] + $block['length'] - 1;
+                            if ($bEnd < $destPalletStart) continue;
+                            $effStart = max($block['start'], $destPalletStart);
+                            $availInDest += ($bEnd - $effStart + 1);
+                        }
+
+                        if ($availInDest <= 0) {
+                            $destIndex++;
+                            continue;
+                        }
+
+                        $palletsHere = $allowOverflow ? $remainingPallets : min($remainingPallets, $availInDest);
+
+                        if ($palletsHere >= $remainingPallets) {
+                            $unitsHere = $remainingUnits;
+                        } elseif ($cartonsPerPallet > 0) {
+                            $unitsHere = min($remainingUnits, $palletsHere * $cartonsPerPallet);
+                        } else {
+                            $unitsHere = round($remainingUnits * ($palletsHere / $remainingPallets), 3);
+                            $unitsHere = min($unitsHere, $remainingUnits);
+                        }
+                        if ($unitsHere <= 0 && $remainingUnits > 0) {
+                            $unitsHere = $remainingUnits;
+                        }
+                        $qtyHere = round($unitsHere * $batchPackSize, 4);
+
+                        $splits = \App\Services\WarehouseRowFifo::assign(
+                            $destWhId,
+                            $palletsHere,
+                            (int)round($unitsHere),
+                            $batchPackSize,
+                            $allowOverflow,
+                            $cartonsPerPallet,
+                            $destRowId,
+                            $destPalletStart,
+                            $simulatedOccupied
+                        );
+
+                        $destDisplays = [];
+                        foreach ($splits as $split) {
+                            $splitWh  = Warehouse::find($split['warehouse_id']);
+                            $splitRow = $split['warehouse_row_id'] ? WarehouseRow::find($split['warehouse_row_id']) : null;
+                            $destDisplays[] = $this->formatLocationPalletDisplay($splitWh, $splitRow, $split['pallet_start'], $split['pallets']);
+
+                            StockInItem::create([
+                                'stock_in_id'         => $sourceBatch->stock_in_id,
+                                'warehouse_id'        => $split['warehouse_id'],
+                                'warehouse_row_id'    => $split['warehouse_row_id'],
+                                'pallet_start'        => $split['pallet_start'],
+                                'pallets_used'        => $split['pallets'],
+                                'product_id'          => $sourceBatch->product_id,
+                                'vendor_id'           => $sourceBatch->vendor_id,
+                                'units_received'      => $split['units'],
+                                'total_quantity'      => $split['qty'],
+                                'balance_quantity'    => $split['qty'],
+                                'vendor_batch'        => $sourceBatch->vendor_batch,
+                                'sap_batch'           => $sourceBatch->sap_batch,
+                                'po_no'               => $sourceBatch->po_no,
+                                'ibd_no'              => $sourceBatch->ibd_no,
+                                'mfg_date'            => $sourceBatch->mfg_date,
+                                'expiry_date'         => $sourceBatch->expiry_date,
+                                'sound_stock'         => $sourceBatch->sound_stock,
+                                'block_stock'         => $sourceBatch->block_stock,
+                                'hold_stock'          => $sourceBatch->hold_stock,
+                                'quality_clearance'   => $sourceBatch->quality_clearance,
+                                'qc_remarks'          => $sourceBatch->qc_remarks,
+                                'allow_expired_sale'  => $sourceBatch->allow_expired_sale,
+                                'pack_size_snapshot'  => $sourceBatch->pack_size_snapshot,
+                                'packing_snapshot'    => $sourceBatch->packing_snapshot,
+                                'uom_snapshot'        => $sourceBatch->uom_snapshot,
+                                'remarks'             => "Wizard transfer from {$fromLocationDisplay}. " . ($request->remarks ?? ''),
+                            ]);
+                        }
+
+                        $toLocationDisplay = implode(' + ', array_unique($destDisplays));
+
+                        $todayStr   = date('Ymd');
+                        $countToday = StockTransfer::whereDate('created_at', now()->toDateString())->count() + 1;
+                        $transferNo = 'TRF-' . $todayStr . '-' . str_pad($countToday, 4, '0', STR_PAD_LEFT);
+
+                        $transferLogs[] = StockTransfer::create([
+                            'transfer_no'           => $transferNo,
+                            'product_id'            => $sourceBatch->product_id,
+                            'stock_in_item_id'      => $sourceBatch->id,
+                            'from_warehouse_id'     => $sourceBatch->warehouse_id,
+                            'from_warehouse_row_id' => $sourceBatch->warehouse_row_id,
+                            'from_location_display' => $fromLocationDisplay,
+                            'to_warehouse_id'       => $destWhId,
+                            'to_warehouse_row_id'   => $destRowId,
+                            'to_location_display'   => $toLocationDisplay,
+                            'quantity'              => $qtyHere,
+                            'units'                 => $unitsHere,
+                            'transfer_date'         => now(),
+                            'user_id'               => Auth::id(),
+                            'remarks'               => $request->remarks,
                         ]);
+
+                        $remainingPallets -= $palletsHere;
+                        $remainingUnits   -= $unitsHere;
+
+                        if ($palletsHere >= $availInDest) {
+                            $destIndex++;
+                        }
                     }
 
-                    $toLocationDisplay = implode(' + ', array_unique($destDisplays));
-                    $palletCursor += $palletsNeeded;
-
-                    $todayStr   = date('Ymd');
-                    $countToday = StockTransfer::whereDate('created_at', now()->toDateString())->count() + 1;
-                    $transferNo = 'TRF-' . $todayStr . '-' . str_pad($countToday, 4, '0', STR_PAD_LEFT);
-
-                    $transferLogs[] = StockTransfer::create([
-                        'transfer_no'           => $transferNo,
-                        'product_id'            => $sourceBatch->product_id,
-                        'stock_in_item_id'      => $sourceBatch->id,
-                        'from_warehouse_id'     => $sourceBatch->warehouse_id,
-                        'from_warehouse_row_id' => $sourceBatch->warehouse_row_id,
-                        'from_location_display' => $fromLocationDisplay,
-                        'to_warehouse_id'       => $request->to_warehouse_id,
-                        'to_warehouse_row_id'   => $request->to_warehouse_row_id,
-                        'to_location_display'   => $toLocationDisplay,
-                        'quantity'              => $requestedQty,
-                        'units'                 => $requestedUnits,
-                        'transfer_date'         => now(),
-                        'user_id'               => Auth::id(),
-                        'remarks'               => $request->remarks,
-                    ]);
+                    if ($remainingPallets > 0) {
+                        throw new \Exception("Selected destination locations do not have enough free pallet capacity ({$remainingPallets} pallet(s) remaining).");
+                    }
                 }
 
                 return $transferLogs;
@@ -589,7 +660,7 @@ class StockTransferController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => "âœ… {$totalUnits} units successfully transferred across " . count($results) . " batches.",
+                'message' => "✅ {$totalUnits} units successfully transferred across " . count($results) . " transfer record(s).",
                 'count'   => count($results),
             ]);
 

@@ -1220,7 +1220,11 @@ $item->hold_stock ? 'Yes' : 'No',
         // Outbound per stock_in_item (respecting date filter)
         $outSub = DB::table('stock_out_items')
             ->whereNotNull('stock_in_item_id')
-            ->select('stock_in_item_id', DB::raw('SUM(dispatch_quantity) as qty_out'))
+            ->select(
+                'stock_in_item_id',
+                DB::raw('SUM(dispatch_quantity) as qty_out'),
+                DB::raw('SUM(units_dispatch) as units_out')
+            )
             ->groupBy('stock_in_item_id');
         if ($request->filled('date_from')) {
             $outSub->whereDate('created_at', '>=', $request->date_from);
@@ -1246,9 +1250,12 @@ $item->hold_stock ? 'Yes' : 'No',
                 'stock_in_items.expiry_date',
                 'stock_in_items.total_quantity',
                 'stock_in_items.balance_quantity',
+                'stock_in_items.units_received',
+                'stock_in_items.pack_size_snapshot',
                 'stock_in_items.created_at',
                 'stock_ins.source_type',
-                DB::raw('COALESCE(so.qty_out, 0) as qty_out')
+                DB::raw('COALESCE(so.qty_out, 0) as qty_out'),
+                DB::raw('COALESCE(so.units_out, 0) as units_out')
             );
 
         if ($request->filled('warehouse_id')) {
@@ -1282,8 +1289,11 @@ $item->hold_stock ? 'Yes' : 'No',
                     'mfg_date' => $it->mfg_date,
                     'expiry_date' => $it->expiry_date,
                     'opening_stock' => 0.0,
+                    'opening_units' => 0.0,
                     'inbound_stock' => 0.0,
+                    'inbound_units_total' => 0.0,
                     'outbound_stock' => 0.0,
+                    'outbound_units' => 0.0,
                     'balance_stock' => 0.0,
                     'first_inbound_date' => null,
                 ];
@@ -1298,13 +1308,21 @@ $item->hold_stock ? 'Yes' : 'No',
             $inRange = (!$dateFrom || ($createdAt && $createdAt->gte($dateFrom)))
                     && (!$dateTo || ($createdAt && $createdAt->lte($dateTo)));
 
+            $itPackSize = (float) ($it->pack_size_snapshot ?? 0);
+            $itUnits = $it->units_received !== null
+                ? (float) $it->units_received
+                : ($itPackSize > 0 ? ((float) $it->total_quantity / $itPackSize) : (float) $it->total_quantity);
+
             if ($it->source_type === 'opening') {
                 $g['opening_stock'] += (float) $it->total_quantity;
+                $g['opening_units'] += $itUnits;
             } elseif ($it->source_type === 'inbound' && $inRange) {
                 $g['inbound_stock'] += (float) $it->total_quantity;
+                $g['inbound_units_total'] += $itUnits;
             }
 
             $g['outbound_stock'] += (float) $it->qty_out;
+            $g['outbound_units'] += (float) $it->units_out;
             $g['balance_stock'] += (float) $it->balance_quantity;
 
             if ((float) $it->balance_quantity > 0 && $it->created_at) {
@@ -1339,8 +1357,11 @@ $item->hold_stock ? 'Yes' : 'No',
                 'mfg_date' => $g['mfg_date'],
                 'expiry_date' => $g['expiry_date'],
                 'opening_stock' => round($g['opening_stock'], 4),
+                'opening_units' => round($g['opening_units'], 2),
                 'inbound_stock' => round($g['inbound_stock'], 4),
+                'inbound_units_total' => round($g['inbound_units_total'], 2),
                 'outbound_stock' => round($g['outbound_stock'], 4),
+                'outbound_units' => round($g['outbound_units'], 2),
                 'balance_stock' => round($g['balance_stock'], 4),
                 'inbound_units' => $packSize > 0 ? round($g['balance_stock'] / $packSize) : 0,
                 'first_inbound_date' => $g['first_inbound_date'],
@@ -1402,6 +1423,7 @@ $item->hold_stock ? 'Yes' : 'No',
 
         $items = $query->get();
         $totalPallets = 0;
+        $totalWarehouseUnits = 0.0;
 
         foreach ($items as $item) {
             $balance = (float) $item->balance_quantity;
@@ -1409,11 +1431,13 @@ $item->hold_stock ? 'Yes' : 'No',
                 continue;
             }
 
+            $packSize = (float) $item->pack_size_snapshot > 0 ? (float) $item->pack_size_snapshot : 1;
+            $totalWarehouseUnits += ((float) $item->pack_size_snapshot > 0) ? ($balance / $packSize) : $balance;
+
             $maxPerPallet = (int) ($item->cartons_per_pallet ?? 0);
             $palletsUsed = (int) ($item->pallets_used ?? 0);
 
             if ($maxPerPallet > 0 && $palletsUsed > 0) {
-                $packSize = (float) $item->pack_size_snapshot > 0 ? (float) $item->pack_size_snapshot : 1;
                 $remainingCartons = (int) ceil($balance / $packSize);
                 $computed = (int) ceil($remainingCartons / $maxPerPallet);
                 $totalPallets += max(1, min($computed, $palletsUsed));
@@ -1426,6 +1450,7 @@ $item->hold_stock ? 'Yes' : 'No',
             'total_warehouses' => $items->unique('warehouse_id')->count(),
             'total_pallets' => $totalPallets,
             'total_warehouse_qty' => (float) $items->sum('balance_quantity'),
+            'total_warehouse_units' => round($totalWarehouseUnits, 2),
         ];
     }
 
@@ -1445,12 +1470,16 @@ $item->hold_stock ? 'Yes' : 'No',
             'total_products' => $stockReport->unique('product_id')->count(),
             'total_batches' => $stockReport->count(),
             'total_opening' => $stockReport->sum('opening_stock'),
+            'total_opening_units' => $stockReport->sum('opening_units'),
             'total_inbound' => $stockReport->sum('inbound_stock'),
+            'total_inbound_units' => $stockReport->sum('inbound_units_total'),
             'total_outbound' => $stockReport->sum('outbound_stock'),
+            'total_outbound_units' => $stockReport->sum('outbound_units'),
             'total_balance' => $stockReport->sum('balance_stock'),
             'total_warehouses' => $activeSummary['total_warehouses'],
             'total_pallets' => $activeSummary['total_pallets'],
             'total_warehouse_qty' => $activeSummary['total_warehouse_qty'],
+            'total_warehouse_units' => $activeSummary['total_warehouse_units'],
         ];
 
         return view('reports.all_stocks', compact('stockReport', 'warehouses', 'products', 'categories', 'summary'));

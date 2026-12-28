@@ -373,16 +373,24 @@ body, .trf-page * { font-family: 'Inter', sans-serif; }
 
     {{-- Available destination spaces --}}
     <div class="trf-card">
-        <div class="trf-card-head">
+        <div class="trf-card-head flex-wrap gap-2">
             <div class="d-flex align-items-center gap-2">
                 <i class="bi bi-box-arrow-in-right text-primary fs-5"></i>
-                <h6 class="mb-0 fw-bold text-dark">Step 2 — Choose Destination Location</h6>
+                <h6 class="mb-0 fw-bold text-dark">Step 2 — Choose Destination Location(s)</h6>
             </div>
-            <div class="d-flex align-items-center gap-2">
-                <span class="small text-muted">Need <strong id="pallets_needed_label" class="text-primary">—</strong> pallets. <span class="text-success fw-semibold">Green = fits all.</span></span>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="small text-muted">Need <strong id="pallets_needed_label" class="text-primary">—</strong></span>
+                <span class="small text-muted">| Selected Capacity: <strong id="selected_capacity_label" class="text-dark">0</strong></span>
+                <span id="dest_capacity_status" class="badge bg-secondary">None selected</span>
+                <button type="button" id="btn_clear_destinations" class="btn btn-sm btn-outline-danger d-none" onclick="clearDestinations()">
+                    <i class="bi bi-x-circle me-1"></i>Clear
+                </button>
             </div>
         </div>
         <div class="trf-card-body">
+            <div class="small text-muted mb-3">
+                <i class="bi bi-info-circle me-1 text-primary"></i>Click one or more location cards below to select multiple destinations. Click a selected card again to deselect it.
+            </div>
             <div id="spaces_loading" class="text-center py-4 text-muted">
                 <div class="spinner-border text-primary spinner-border-sm me-2"></div> Loading available spaces...
             </div>
@@ -429,7 +437,7 @@ body, .trf-page * { font-family: 'Inter', sans-serif; }
                     </div>
                     <div class="col-12">
                         <button class="wizard-btn wizard-btn-secondary" onclick="applyManualOverride()">
-                            <i class="bi bi-check2-circle"></i> Apply Manual Selection
+                            <i class="bi bi-plus-circle"></i> Add Manual Destination
                         </button>
                     </div>
                 </div>
@@ -447,9 +455,12 @@ body, .trf-page * { font-family: 'Inter', sans-serif; }
                 </div>
                 <div class="col-12 col-md-4">
                     <div id="destination_confirm_box" class="p-3 rounded-3 border d-none mb-3" style="background:#f0fdf4;border-color:#bbf7d0!important;">
-                        <div class="small fw-bold text-success"><i class="bi bi-check-circle-fill me-1"></i>Destination Selected</div>
-                        <div class="fw-bold text-dark" id="dest_label_display">—</div>
-                        <div class="small text-muted" id="dest_pallet_display">—</div>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div class="small fw-bold text-success" id="dest_box_title"><i class="bi bi-check-circle-fill me-1"></i>Selected Destinations</div>
+                            <span class="badge bg-success" id="dest_box_count">0</span>
+                        </div>
+                        <div id="dest_list_display" class="d-flex flex-column gap-2"></div>
+                        <div id="dest_shortage_warn" class="small text-danger fw-semibold mt-2 d-none"></div>
                     </div>
                     @can('stock-transfer-create')
                     <button id="btn_confirm_transfer" class="wizard-btn wizard-btn-success w-100" disabled onclick="confirmTransfer()">
@@ -488,7 +499,8 @@ const warehouseDataMap = @json($warehouses);
 let activeProductLocations = [];
 let activeProduct = null;
 let selectedPallets = {}; // { "batchId:palletIndex": { loc, pallet_index, pallet_code, units, qty } }
-let destinationChoice = null; // { warehouse_id, row_id, pallet_start, label }
+let selectedDestinations = []; // [{ key, idx, warehouse_id, warehouse_name, row_id, row_name, row_capacity, pallet_start, free_pallets, is_manual }]
+let availableSuggestions = [];
 
 // ─── STEP MANAGEMENT ────────────────────────────────────────────────────
 function goStep(n) {
@@ -523,7 +535,7 @@ $(document).ready(function() {
     $('#select_product').on('change', function() {
         const productId = $(this).val();
         selectedPallets = {};
-        destinationChoice = null;
+        selectedDestinations = [];
         $('#select_all_batches').prop('checked', false);
 
         if (!productId) {
@@ -826,7 +838,10 @@ function loadAvailableSpaces() {
     const productId = activeProduct ? activeProduct.id : '';
     const palletsNeeded = Object.keys(selectedPallets).length;
 
+    selectedDestinations = [];
+    availableSuggestions = [];
     document.getElementById('pallets_needed_label').textContent = palletsNeeded + ' pallet(s)';
+    updateDestinationUI();
 
     document.getElementById('spaces_loading').classList.remove('d-none');
     document.getElementById('spaces_grid').classList.add('d-none');
@@ -840,7 +855,8 @@ function loadAvailableSpaces() {
                 document.getElementById('spaces_empty').classList.remove('d-none');
                 return;
             }
-            renderSpaceGrid(data.suggestions, data.pallets_needed);
+            availableSuggestions = data.suggestions;
+            renderSpaceGrid(data.suggestions, palletsNeeded);
         })
         .catch(err => {
             console.error(err);
@@ -862,14 +878,15 @@ function renderSpaceGrid(suggestions, palletsNeeded) {
 
         html += `
         <div class="col-12 col-sm-6 col-lg-4">
-            <div class="space-card" id="space-card-${idx}" onclick="selectSpace(${idx}, ${s.warehouse_id}, ${s.row_id}, ${s.first_free}, '${s.warehouse_name}', '${s.row_name}', ${s.row_capacity})">
+            <div class="space-card" id="space-card-${idx}" onclick="toggleSpace(${idx})">
                 <span class="fits-badge ${fitsClass}">${fitsText}</span>
                 <div class="wh-name"><i class="bi bi-building me-1 text-primary"></i>${s.warehouse_name}</div>
                 <div class="row-info">Row: <strong>${s.row_name}</strong> &nbsp;|&nbsp; Capacity: ${s.row_capacity} pallets</div>
                 <div class="pallet-info"><i class="bi bi-grid-3x2-gap-fill me-1"></i>${palletLabel}</div>
-                <div class="free-count mt-1">
-                    <span class="badge bg-light text-secondary border me-1">${s.free_pallets} free pallets available</span>
+                <div class="free-count mt-1 d-flex flex-wrap align-items-center gap-1">
+                    <span class="badge bg-light text-secondary border">${s.free_pallets} free pallets available</span>
                     <span class="badge ${s.fits_all ? 'bg-success' : 'bg-warning text-dark'}">Start: Pallet ${s.first_free}</span>
+                    <span class="badge bg-primary d-none" id="space-alloc-badge-${idx}"></span>
                 </div>
             </div>
         </div>`;
@@ -877,24 +894,170 @@ function renderSpaceGrid(suggestions, palletsNeeded) {
 
     grid.innerHTML = html;
     grid.classList.remove('d-none');
+    updateDestinationUI();
 }
 
-// ─── SELECT SPACE ────────────────────────────────────────────────────────
-function selectSpace(idx, whId, rowId, palletStart, whName, rowName, rowCap) {
+// ─── TOGGLE / MANAGE MULTIPLE DESTINATIONS ───────────────────────────────
+function toggleSpace(idx) {
+    const s = availableSuggestions[idx];
+    if (!s) return;
+
+    const key = `${s.warehouse_id}:${s.row_id}:${s.first_free}`;
+    const existingIdx = selectedDestinations.findIndex(d => d.key === key);
+
+    if (existingIdx >= 0) {
+        selectedDestinations.splice(existingIdx, 1);
+    } else {
+        // Also prevent duplicate row selection if already added with same warehouse+row
+        const sameRowIdx = selectedDestinations.findIndex(d => d.warehouse_id === s.warehouse_id && d.row_id === s.row_id);
+        if (sameRowIdx >= 0) {
+            selectedDestinations.splice(sameRowIdx, 1);
+        }
+        selectedDestinations.push({
+            key: key,
+            idx: idx,
+            warehouse_id: s.warehouse_id,
+            warehouse_name: s.warehouse_name,
+            row_id: s.row_id,
+            row_name: s.row_name,
+            row_capacity: s.row_capacity,
+            pallet_start: s.first_free,
+            free_pallets: s.free_pallets,
+            is_manual: false
+        });
+    }
+
+    updateDestinationUI();
+}
+
+function removeDestination(key) {
+    selectedDestinations = selectedDestinations.filter(d => d.key !== key);
+    updateDestinationUI();
+}
+
+function clearDestinations() {
+    selectedDestinations = [];
+    updateDestinationUI();
+}
+
+function getDestinationAllocations() {
+    const palletsNeeded = Object.keys(selectedPallets).length;
+    let remaining = palletsNeeded;
+    return selectedDestinations.map(d => {
+        const allocated = Math.min(remaining, d.free_pallets);
+        remaining -= allocated;
+        return { ...d, allocated_pallets: allocated };
+    });
+}
+
+function updateDestinationUI() {
+    const palletsNeeded = Object.keys(selectedPallets).length;
+    const allocations = getDestinationAllocations();
+    const totalCapacity = selectedDestinations.reduce((sum, d) => sum + d.free_pallets, 0);
+
+    // Reset all cards
     document.querySelectorAll('.space-card').forEach(c => c.classList.remove('selected'));
-    const card = document.getElementById('space-card-' + idx);
-    if (card) card.classList.add('selected');
+    document.querySelectorAll('[id^="space-alloc-badge-"]').forEach(b => {
+        b.classList.add('d-none');
+        b.textContent = '';
+    });
 
-    destinationChoice = { warehouse_id: whId, row_id: rowId, pallet_start: palletStart };
+    // Highlight selected cards
+    allocations.forEach((d, orderIdx) => {
+        if (d.idx !== null && d.idx !== undefined) {
+            const card = document.getElementById('space-card-' + d.idx);
+            if (card) card.classList.add('selected');
+            const badge = document.getElementById('space-alloc-badge-' + d.idx);
+            if (badge) {
+                badge.textContent = `#${orderIdx + 1} • ${d.allocated_pallets > 0 ? 'Alloc: ' + d.allocated_pallets + 'p' : 'Standby'}`;
+                badge.classList.remove('d-none');
+            }
+        }
+    });
 
-    const palletCode = getPalletCodeJS(rowName, palletStart - 1);
-    const destLabel = `${whName} — ${rowName}`;
-    const palletDisplay = `Starting at pallet ${palletCode} (Pos. ${palletStart})`;
+    // Update header capacity status
+    const capLabel = document.getElementById('selected_capacity_label');
+    const statusBadge = document.getElementById('dest_capacity_status');
+    const clearBtn = document.getElementById('btn_clear_destinations');
 
-    document.getElementById('dest_label_display').textContent = destLabel;
-    document.getElementById('dest_pallet_display').textContent = palletDisplay;
-    document.getElementById('destination_confirm_box').classList.remove('d-none');
-    document.getElementById('btn_confirm_transfer').disabled = false;
+    if (capLabel) capLabel.textContent = `${totalCapacity} / ${palletsNeeded} pallet(s)`;
+    if (clearBtn) clearBtn.classList.toggle('d-none', selectedDestinations.length === 0);
+
+    if (statusBadge) {
+        if (selectedDestinations.length === 0) {
+            statusBadge.className = 'badge bg-secondary';
+            statusBadge.textContent = 'None selected';
+        } else if (totalCapacity < palletsNeeded) {
+            statusBadge.className = 'badge bg-warning text-dark';
+            statusBadge.textContent = `Need ${palletsNeeded - totalCapacity} more pallet(s)`;
+        } else {
+            statusBadge.className = 'badge bg-success';
+            statusBadge.textContent = `✓ Fits all ${palletsNeeded} pallet(s)`;
+        }
+    }
+
+    // Update destination confirm box
+    const box = document.getElementById('destination_confirm_box');
+    const listEl = document.getElementById('dest_list_display');
+    const countBadge = document.getElementById('dest_box_count');
+    const titleEl = document.getElementById('dest_box_title');
+    const warnEl = document.getElementById('dest_shortage_warn');
+    const confirmBtn = document.getElementById('btn_confirm_transfer');
+
+    if (selectedDestinations.length === 0) {
+        if (box) box.classList.add('d-none');
+        if (confirmBtn) confirmBtn.disabled = true;
+        return;
+    }
+
+    if (box) {
+        box.classList.remove('d-none');
+        const sufficient = totalCapacity >= palletsNeeded;
+        box.style.background = sufficient ? '#f0fdf4' : '#fffbeb';
+        box.style.borderColor = sufficient ? '#bbf7d0' : '#fde68a';
+        if (titleEl) {
+            titleEl.className = sufficient ? 'small fw-bold text-success' : 'small fw-bold text-warning-emphasis';
+            titleEl.innerHTML = sufficient
+                ? '<i class="bi bi-check-circle-fill me-1"></i>Selected Destinations'
+                : '<i class="bi bi-exclamation-triangle-fill me-1"></i>Selected Destinations (Partial)';
+        }
+        if (countBadge) {
+            countBadge.className = sufficient ? 'badge bg-success' : 'badge bg-warning text-dark';
+            countBadge.textContent = selectedDestinations.length;
+        }
+    }
+
+    if (listEl) {
+        listEl.innerHTML = allocations.map((d, i) => {
+            const palletCode = getPalletCodeJS(d.row_name, d.pallet_start - 1);
+            const allocText = d.allocated_pallets > 0
+                ? `<span class="badge bg-primary">${d.allocated_pallets}p</span>`
+                : `<span class="badge bg-secondary">0p (extra)</span>`;
+            return `
+            <div class="d-flex justify-content-between align-items-center bg-white rounded-2 px-2 py-1 border" style="font-size:12px;">
+                <div>
+                    <div class="fw-bold text-dark">#${i + 1} ${d.warehouse_name} — ${d.row_name}</div>
+                    <div class="text-muted" style="font-size:11px;">Start: ${palletCode} (Pos. ${d.pallet_start}) • Free: ${d.free_pallets}p ${allocText}</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-link text-danger p-0 ms-2" title="Remove" onclick="removeDestination('${d.key}')">
+                    <i class="bi bi-x-circle-fill"></i>
+                </button>
+            </div>`;
+        }).join('');
+    }
+
+    if (warnEl) {
+        if (totalCapacity < palletsNeeded) {
+            warnEl.textContent = `Please select ${palletsNeeded - totalCapacity} more free pallet(s) to cover all selected stock.`;
+            warnEl.classList.remove('d-none');
+        } else {
+            warnEl.classList.add('d-none');
+        }
+    }
+
+    if (confirmBtn) {
+        confirmBtn.disabled = totalCapacity < palletsNeeded || selectedDestinations.length === 0;
+    }
 }
 
 function applyManualOverride() {
@@ -912,15 +1075,39 @@ function applyManualOverride() {
 
     if (!wh || !row) { Swal.fire('Error', 'Invalid selection.', 'error'); return; }
 
-    destinationChoice = { warehouse_id: whId, row_id: rowId, pallet_start: palletStart };
+    if (palletStart > row.pallet_capacity) {
+        Swal.fire('Invalid Position', `Start pallet position (${palletStart}) exceeds row capacity (${row.pallet_capacity}).`, 'warning');
+        return;
+    }
 
-    const palletCode = getPalletCodeJS(row.row_name, palletStart - 1);
-    document.getElementById('dest_label_display').textContent = `${wh.name} — ${row.row_name}`;
-    document.getElementById('dest_pallet_display').textContent = `Starting at pallet ${palletCode} (Pos. ${palletStart})`;
-    document.getElementById('destination_confirm_box').classList.remove('d-none');
-    document.getElementById('btn_confirm_transfer').disabled = false;
+    const matchingSuggestionIdx = availableSuggestions.findIndex(s => s.warehouse_id === whId && s.row_id === rowId);
+    const matchingSuggestion = matchingSuggestionIdx >= 0 ? availableSuggestions[matchingSuggestionIdx] : null;
+    const estimatedFree = matchingSuggestion
+        ? matchingSuggestion.free_pallets
+        : Math.max(1, (row.pallet_capacity || 1) - palletStart + 1);
 
-    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Manual destination applied!', showConfirmButton: false, timer: 2000 });
+    const key = `${whId}:${rowId}:${palletStart}`;
+    const existingIdx = selectedDestinations.findIndex(d => d.warehouse_id === whId && d.row_id === rowId);
+    if (existingIdx >= 0) {
+        selectedDestinations.splice(existingIdx, 1);
+    }
+
+    selectedDestinations.push({
+        key: key,
+        idx: matchingSuggestionIdx >= 0 ? matchingSuggestionIdx : null,
+        warehouse_id: whId,
+        warehouse_name: wh.name,
+        row_id: rowId,
+        row_name: row.row_name,
+        row_capacity: row.pallet_capacity,
+        pallet_start: palletStart,
+        free_pallets: estimatedFree,
+        is_manual: true
+    });
+
+    updateDestinationUI();
+
+    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Destination added!', showConfirmButton: false, timer: 2000 });
 }
 
 // ─── PALLET CODE HELPER (JS) ─────────────────────────────────────────────
@@ -940,7 +1127,7 @@ function getPalletCodeJS(rowName, offsetFromZero) {
 
 // ─── CONFIRM TRANSFER ────────────────────────────────────────────────────
 function confirmTransfer() {
-    if (!destinationChoice) { Swal.fire('No Destination', 'Please select a destination location.', 'warning'); return; }
+    if (selectedDestinations.length === 0) { Swal.fire('No Destination', 'Please select at least one destination location.', 'warning'); return; }
     if (!activeProduct) { Swal.fire('Error', 'No product selected.', 'error'); return; }
 
     const groups = getGroupedSelectedBatches();
@@ -952,12 +1139,22 @@ function confirmTransfer() {
 
     if (batchList.length === 0) { Swal.fire('No Pallets', 'No pallets selected.', 'warning'); return; }
 
-    const remarks = document.getElementById('transfer_remarks').value;
-    const wh = warehouseDataMap.find(w => w.id === destinationChoice.warehouse_id);
-    const row = wh && wh.rows ? wh.rows.find(r => r.id === destinationChoice.row_id) : null;
-    const palletCode = getPalletCodeJS(row ? row.row_name : '', destinationChoice.pallet_start - 1);
-    const totalUnits = batchList.reduce((s, b) => s + b.units, 0);
+    const allocations = getDestinationAllocations().filter(d => d.allocated_pallets > 0);
     const totalSelectedPallets = Object.keys(selectedPallets).length;
+    const totalCapacity = selectedDestinations.reduce((s, d) => s + d.free_pallets, 0);
+
+    if (totalCapacity < totalSelectedPallets) {
+        Swal.fire('Insufficient Capacity', `Selected destinations only have ${totalCapacity} free pallet(s), but ${totalSelectedPallets} pallet(s) need to be transferred.`, 'warning');
+        return;
+    }
+
+    const remarks = document.getElementById('transfer_remarks').value;
+    const totalUnits = batchList.reduce((s, b) => s + b.units, 0);
+
+    const destHtmlList = allocations.map((d, i) => {
+        const palletCode = getPalletCodeJS(d.row_name, d.pallet_start - 1);
+        return `<li><strong>#${i + 1} ${d.warehouse_name} — ${d.row_name}</strong> (Start: ${palletCode}, ${d.allocated_pallets} pallet${d.allocated_pallets > 1 ? 's' : ''})</li>`;
+    }).join('');
 
     Swal.fire({
         title: '⚡ Confirm Transfer',
@@ -966,8 +1163,8 @@ function confirmTransfer() {
                 <div class="mb-2"><strong>Product:</strong> [${activeProduct.item_code}] ${activeProduct.name}</div>
                 <div class="mb-2"><strong>Selected Pallets:</strong> ${totalSelectedPallets} (across ${batchList.length} batch${batchList.length > 1 ? 'es' : ''})</div>
                 <div class="mb-2"><strong>Total Units:</strong> <span class="text-success fw-bold">${totalUnits.toLocaleString()}</span></div>
-                <div class="mb-2"><strong>Destination:</strong> <span class="text-primary fw-bold">${wh ? wh.name : ''} — ${row ? row.row_name : ''}</span></div>
-                <div class="mb-2"><strong>Starting Pallet:</strong> <span class="text-primary fw-bold">${palletCode}</span></div>
+                <div class="mb-1"><strong>Destinations (${allocations.length}):</strong></div>
+                <ul class="ps-3 mb-2 text-primary" style="font-size:13px;">${destHtmlList}</ul>
             </div>`,
         icon: 'question',
         showCancelButton: true,
@@ -982,9 +1179,11 @@ function confirmTransfer() {
 
         const payload = {
             product_id: activeProduct.id,
-            to_warehouse_id: destinationChoice.warehouse_id,
-            to_warehouse_row_id: destinationChoice.row_id,
-            to_pallet_start: destinationChoice.pallet_start,
+            destinations: allocations.map(d => ({
+                to_warehouse_id: d.warehouse_id,
+                to_warehouse_row_id: d.row_id,
+                to_pallet_start: d.pallet_start,
+            })),
             batches: batchList,
             remarks: remarks,
             _token: document.querySelector('meta[name="csrf-token"]').content,
@@ -1007,7 +1206,7 @@ function confirmTransfer() {
                     confirmButtonColor: '#0369a1',
                 }).then(() => {
                     selectedPallets = {};
-                    destinationChoice = null;
+                    selectedDestinations = [];
                     activeProduct = null;
                     activeProductLocations = [];
                     $('#select_product').val('').trigger('change');

@@ -72,6 +72,11 @@
                 <i class="bi bi-check-circle text-success fs-4"></i>
                 <h6 class="text-muted mb-1 small">Total Warehouse Qty</h6>
                 <h4 class="mb-0 fw-bold text-success" id="summaryWarehouseQty">{{ number_format($summary['total_warehouse_qty'], 2) }}</h4>
+                <small class="text-muted d-block mt-1" style="font-size: 0.75rem;">
+                    Units: <strong id="summaryWarehouseUnits">{{ rtrim(rtrim(number_format($summary['total_warehouse_units'] ?? 0, 2), '0'), '.') }}</strong>
+                    &nbsp;|&nbsp;
+                    Pallets: <strong id="summaryWarehousePallets">{{ number_format($summary['total_pallets']) }}</strong>
+                </small>
             </div>
         </div>
     </div>
@@ -81,6 +86,9 @@
                 <i class="bi bi-archive text-secondary fs-4"></i>
                 <h6 class="text-muted mb-1 small">Opening</h6>
                 <h4 class="mb-0 fw-bold text-secondary" id="summaryOpening">{{ number_format($summary['total_opening'], 2) }}</h4>
+                <small class="text-muted d-block mt-1" style="font-size: 0.75rem;">
+                    Opening Units: <strong id="summaryOpeningUnits">{{ rtrim(rtrim(number_format($summary['total_opening_units'] ?? 0, 2), '0'), '.') }}</strong>
+                </small>
             </div>
         </div>
     </div>
@@ -90,6 +98,9 @@
                 <i class="bi bi-arrow-down-circle text-info fs-4"></i>
                 <h6 class="text-muted mb-1 small">Inbound</h6>
                 <h4 class="mb-0 fw-bold text-info" id="summaryInbound">{{ number_format($summary['total_inbound'], 2) }}</h4>
+                <small class="text-muted d-block mt-1" style="font-size: 0.75rem;">
+                    Inbound Units: <strong id="summaryInboundUnits">{{ rtrim(rtrim(number_format($summary['total_inbound_units'] ?? 0, 2), '0'), '.') }}</strong>
+                </small>
             </div>
         </div>
     </div>
@@ -99,6 +110,9 @@
                 <i class="bi bi-arrow-up-circle text-warning fs-4"></i>
                 <h6 class="text-muted mb-1 small">Outbound</h6>
                 <h4 class="mb-0 fw-bold text-warning" id="summaryOutbound">{{ number_format($summary['total_outbound'], 2) }}</h4>
+                <small class="text-muted d-block mt-1" style="font-size: 0.75rem;">
+                    Outbound Units: <strong id="summaryOutboundUnits">{{ rtrim(rtrim(number_format($summary['total_outbound_units'] ?? 0, 2), '0'), '.') }}</strong>
+                </small>
             </div>
         </div>
     </div>
@@ -527,9 +541,14 @@ $(document).ready(function() {
                 updateElement('#summaryWarehouses', doc);
                 updateElement('#summaryPallets', doc);
                 updateElement('#summaryWarehouseQty', doc);
+                updateElement('#summaryWarehouseUnits', doc);
+                updateElement('#summaryWarehousePallets', doc);
                 updateElement('#summaryOpening', doc);
+                updateElement('#summaryOpeningUnits', doc);
                 updateElement('#summaryInbound', doc);
+                updateElement('#summaryInboundUnits', doc);
                 updateElement('#summaryOutbound', doc);
+                updateElement('#summaryOutboundUnits', doc);
                 updateElement('#totalCount', doc);
                 updateElement('#footerOpening', doc);
                 updateElement('#footerInbound', doc);
