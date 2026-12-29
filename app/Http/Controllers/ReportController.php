@@ -207,6 +207,168 @@ class ReportController extends Controller
     }
 
     /**
+     * Expand inbound stock items into per-pallet rows with FIFO dispatch/transfer
+     * deductions and reconcile balances against each item's actual balance_quantity.
+     * Shared by Stock Ledger and All Stocks summary so pallet counts always match.
+     *
+     * @param  \Illuminate\Support\Collection  $inboundData
+     * @return \Illuminate\Support\Collection
+     */
+    private function expandLedgerInboundEntries($inboundData)
+    {
+        $dispatchSums = collect();
+        $transferSums = collect();
+        if ($inboundData->isNotEmpty()) {
+            $itemIds = $inboundData->pluck('id')->unique();
+
+            $dispatchSums = DB::table('stock_out_items')
+                ->select('stock_in_item_id', 'pallet_position', DB::raw('SUM(units_dispatch) as units_out'), DB::raw('SUM(dispatch_quantity) as qty_out'))
+                ->whereIn('stock_in_item_id', $itemIds)
+                ->groupBy('stock_in_item_id', 'pallet_position')
+                ->get()
+                ->groupBy('stock_in_item_id');
+
+            $transferSums = DB::table('stock_transfers')
+                ->select('stock_in_item_id', DB::raw('SUM(quantity) as qty_out'))
+                ->whereIn('stock_in_item_id', $itemIds)
+                ->groupBy('stock_in_item_id')
+                ->get()
+                ->keyBy('stock_in_item_id');
+        }
+
+        // Build row-letter mapping and digits padding
+        $rowLetterMap = \App\Models\WarehouseRow::getRowLetterMap();
+        $rowDigitsMap = \App\Models\WarehouseRow::getRowDigitsMap();
+
+        // Compute pallet positions per warehouse row and expand into per-pallet rows
+        $rowPalletOffsets = [];
+        $expandedInbound = collect();
+        foreach ($inboundData as $entry) {
+            $entry->pallet_end = null;
+            $entry->warehouse_display = null;
+            if ($entry->warehouse_id && $entry->row_name && ($entry->pallets_used ?? 0) > 0) {
+                $rowKey = $entry->warehouse_id . '-' . $entry->row_name;
+                if (!isset($rowPalletOffsets[$rowKey])) {
+                    $rowPalletOffsets[$rowKey] = 0;
+                }
+
+                if ($entry->pallet_start !== null) {
+                    $entry->pallet_end = $entry->pallet_start + $entry->pallets_used - 1;
+                } else {
+                    $entry->pallet_start = $rowPalletOffsets[$rowKey] + 1;
+                    $entry->pallet_end = $rowPalletOffsets[$rowKey] + $entry->pallets_used;
+                    $rowPalletOffsets[$rowKey] = $entry->pallet_end;
+                }
+
+                $mapKey = $entry->warehouse_id . '-' . $entry->row_name;
+                $rowLetter = $rowLetterMap[$mapKey] ?? '';
+                $whPrefix = \App\Models\Warehouse::getPrefix($entry->warehouse_id, $entry->warehouse_name, $entry->row_name);
+
+                // Expand: one row per pallet with sequential carton fill
+                $maxPerPallet = $entry->cartons_per_pallet ?? null;
+                $totalUnits = (float) $entry->units;
+                $totalQty = (float) $entry->quantity;
+                $totalBalance = (float) $entry->balance_quantity;
+                $remainingUnits = $totalUnits;
+                $assignedQty = 0.0;
+
+                $palletCapacity = (int) ($entry->pallet_capacity ?? 0);
+                // Expand to the full pallet_end to ensure all units are distributed correctly (30 per pallet)
+                // without dumping the remainder into the last pallet due to physical capacity constraints.
+                $actualEnd = $entry->pallet_end;
+                $numPallets = $actualEnd - $entry->pallet_start + 1;
+
+                $itemDispatches = $dispatchSums->get($entry->id) ?? collect();
+                $transferOutTotal = $transferSums->has($entry->id) ? (float) $transferSums->get($entry->id)->qty_out : 0;
+
+                $palletClones = [];
+                for ($p = $entry->pallet_start; $p <= $actualEnd; $p++) {
+                    $clone = clone $entry;
+                    $clone->pallet_start = $p;
+                    $clone->pallet_end = $p;
+                    $clone->pallets_used = 1;
+                    $isLast = ($p == $actualEnd);
+
+                    if ($maxPerPallet) {
+                        $perPalletUnits = min($maxPerPallet, $remainingUnits);
+                    } else {
+                        $perPalletUnits = $numPallets > 0 ? $entry->units / $numPallets : $entry->units;
+                    }
+                    $ratio = $totalUnits > 0 ? $perPalletUnits / $totalUnits : 0;
+
+                    $originalQty = $isLast ? $totalQty - $assignedQty : round($ratio * $totalQty, 4);
+
+                    $palletDispatch = $itemDispatches->firstWhere('pallet_position', $p);
+                    $qtyOut = $palletDispatch ? (float) $palletDispatch->qty_out : 0;
+
+                    if ($transferOutTotal > 0) {
+                        $canTake = min(max(0, $originalQty - $qtyOut), $transferOutTotal);
+                        $qtyOut += $canTake;
+                        $transferOutTotal -= $canTake;
+                    }
+
+                    $clone->units = $perPalletUnits;
+                    $clone->quantity = $originalQty;
+                    $clone->balance_quantity = max(0, $originalQty - $qtyOut);
+
+                    $remainingUnits -= $perPalletUnits;
+                    $assignedQty += $clone->quantity;
+
+                    // Cap the displayed pallet number to the physical capacity to prevent fake locations like A011, A012
+                    $displayP = ($palletCapacity > 0 && $p > $palletCapacity) ? $palletCapacity : $p;
+                    $psPadded = str_pad($displayP, $rowDigitsMap[$mapKey] ?? 3, '0', STR_PAD_LEFT);
+                    if ($rowLetter) {
+                        $clone->warehouse_display = "{$whPrefix}.{$rowLetter}{$psPadded}";
+                    } else {
+                        $parts = preg_split('/ to /i', $entry->row_name);
+                        $firstPallet = trim($parts[0]);
+                        if (preg_match('/^(.*?)(\d+)$/', $firstPallet, $matches)) {
+                            $prefix = $matches[1];
+                            $startNum = (int)$matches[2];
+                            $digits = strlen($matches[2]);
+                            $actualNum = $startNum + ($displayP - 1);
+                            $clone->warehouse_display = $prefix . sprintf("%0{$digits}d", $actualNum);
+                        } else {
+                            $clone->warehouse_display = $firstPallet . ($displayP > 1 ? ' - P' . $displayP : '');
+                        }
+                    }
+                    $palletClones[] = $clone;
+                }
+
+                $this->reconcileLedgerPalletBalances($palletClones, $totalBalance);
+                foreach ($palletClones as $clone) {
+                    $expandedInbound->push($clone);
+                }
+            } else {
+                if ($entry->pallet_start !== null && $entry->warehouse_id && $entry->row_name) {
+                    $mapKey = $entry->warehouse_id . '-' . $entry->row_name;
+                    $rowLetter = $rowLetterMap[$mapKey] ?? '';
+                    if ($rowLetter) {
+                        $whPrefix = \App\Models\Warehouse::getPrefix($entry->warehouse_id, $entry->warehouse_name, $entry->row_name);
+                        $psPadded = str_pad((int)$entry->pallet_start, $rowDigitsMap[$mapKey] ?? 3, '0', STR_PAD_LEFT);
+                        $entry->warehouse_display = "{$whPrefix}.{$rowLetter}{$psPadded}";
+                    } else {
+                        $parts = preg_split('/ to /i', $entry->row_name);
+                        $firstPallet = trim($parts[0]);
+                        if (preg_match('/^(.*?)(\d+)$/', $firstPallet, $matches)) {
+                            $prefix = $matches[1];
+                            $startNum = (int)$matches[2];
+                            $digits = strlen($matches[2]);
+                            $actualNum = $startNum + ((int)$entry->pallet_start - 1);
+                            $entry->warehouse_display = $prefix . sprintf("%0{$digits}d", $actualNum);
+                        } else {
+                            $entry->warehouse_display = $firstPallet;
+                        }
+                    }
+                }
+                $expandedInbound->push($entry);
+            }
+        }
+
+        return $expandedInbound;
+    }
+
+    /**
      * Parse an invoice filter input (array, comma-separated string, or single string) into clean trimmed values.
      */
     private function parseInvoiceFilter($input): array
@@ -1385,12 +1547,21 @@ $item->hold_stock ? 'Yes' : 'No',
         $query = DB::table('stock_in_items')
             ->join('products', 'stock_in_items.product_id', '=', 'products.id')
             ->join('warehouses', 'stock_in_items.warehouse_id', '=', 'warehouses.id')
+            ->leftJoin('warehouse_rows', 'stock_in_items.warehouse_row_id', '=', 'warehouse_rows.id')
             ->where('stock_in_items.balance_quantity', '>', 0.0001)
+            ->when(\App\Support\ActiveStockGroup::id(), fn($q, $gid) => $q->where('products.product_group_id', $gid))
             ->select(
+                'stock_in_items.id',
                 'stock_in_items.product_id',
                 'stock_in_items.warehouse_id',
+                'warehouses.name as warehouse_name',
+                'warehouse_rows.row_name',
+                'warehouse_rows.pallet_capacity',
                 'stock_in_items.balance_quantity',
                 'stock_in_items.pallets_used',
+                'stock_in_items.pallet_start',
+                'stock_in_items.units_received as units',
+                'stock_in_items.total_quantity as quantity',
                 'stock_in_items.pack_size_snapshot',
                 'products.cartons_per_pallet'
             );
@@ -1421,29 +1592,27 @@ $item->hold_stock ? 'Yes' : 'No',
             $query->whereDate('stock_in_items.created_at', '<=', $request->date_to);
         }
 
-        $items = $query->get();
-        $totalPallets = 0;
-        $totalWarehouseUnits = 0.0;
+        $items = $query->orderBy('stock_in_items.warehouse_row_id')
+            ->orderBy('stock_in_items.id')
+            ->get();
 
+        // Count actual pallets holding stock using the same FIFO expansion and
+        // balance reconciliation as the Stock Ledger (single source of truth).
+        $expandedItems = $this->expandLedgerInboundEntries($items);
+        $totalPallets = $expandedItems->filter(function ($entry) {
+            return (float) $entry->balance_quantity > 0.0001;
+        })->count();
+
+        $totalWarehouseUnits = 0.0;
         foreach ($items as $item) {
             $balance = (float) $item->balance_quantity;
             if ($balance <= 0.0001) {
                 continue;
             }
 
-            $packSize = (float) $item->pack_size_snapshot > 0 ? (float) $item->pack_size_snapshot : 1;
-            $totalWarehouseUnits += ((float) $item->pack_size_snapshot > 0) ? ($balance / $packSize) : $balance;
-
-            $maxPerPallet = (int) ($item->cartons_per_pallet ?? 0);
-            $palletsUsed = (int) ($item->pallets_used ?? 0);
-
-            if ($maxPerPallet > 0 && $palletsUsed > 0) {
-                $remainingCartons = (int) ceil($balance / $packSize);
-                $computed = (int) ceil($remainingCartons / $maxPerPallet);
-                $totalPallets += max(1, min($computed, $palletsUsed));
-            } else {
-                $totalPallets += $palletsUsed;
-            }
+            $totalWarehouseUnits += ((float) $item->pack_size_snapshot > 0)
+                ? ($balance / (float) $item->pack_size_snapshot)
+                : $balance;
         }
 
         return [
@@ -2214,154 +2383,7 @@ $item->hold_stock ? 'Yes' : 'No',
 
         $inboundData = $inboundQuery->orderBy('stock_in_items.warehouse_row_id')->orderBy('stock_in_items.id')->get();
 
-        $dispatchSums = collect();
-        $transferSums = collect();
-        if ($inboundData->isNotEmpty()) {
-            $dispatchSums = DB::table('stock_out_items')
-                ->select('stock_in_item_id', 'pallet_position', DB::raw('SUM(units_dispatch) as units_out'), DB::raw('SUM(dispatch_quantity) as qty_out'))
-                ->whereIn('stock_in_item_id', $inboundData->pluck('id')->unique())
-                ->groupBy('stock_in_item_id', 'pallet_position')
-                ->get()
-                ->groupBy('stock_in_item_id');
-
-            $transferSums = DB::table('stock_transfers')
-                ->select('stock_in_item_id', DB::raw('SUM(quantity) as qty_out'))
-                ->whereIn('stock_in_item_id', $inboundData->pluck('id')->unique())
-                ->groupBy('stock_in_item_id')
-                ->get()
-                ->keyBy('stock_in_item_id');
-        }
-
-        // Build row-letter mapping and digits padding
-        $rowLetterMap = \App\Models\WarehouseRow::getRowLetterMap();
-        $rowDigitsMap = \App\Models\WarehouseRow::getRowDigitsMap();
-
-        // Compute pallet positions per warehouse row and expand into per-pallet rows
-        $rowPalletOffsets = [];
-        $expandedInbound = collect();
-        foreach ($inboundData as $entry) {
-            $entry->pallet_end = null;
-            $entry->warehouse_display = null;
-            if ($entry->warehouse_id && $entry->row_name && ($entry->pallets_used ?? 0) > 0) {
-                $rowKey = $entry->warehouse_id . '-' . $entry->row_name;
-                if (!isset($rowPalletOffsets[$rowKey])) {
-                    $rowPalletOffsets[$rowKey] = 0;
-                }
-
-                if ($entry->pallet_start !== null) {
-                    $entry->pallet_end = $entry->pallet_start + $entry->pallets_used - 1;
-                } else {
-                    $entry->pallet_start = $rowPalletOffsets[$rowKey] + 1;
-                    $entry->pallet_end = $rowPalletOffsets[$rowKey] + $entry->pallets_used;
-                    $rowPalletOffsets[$rowKey] = $entry->pallet_end;
-                }
-
-                $mapKey = $entry->warehouse_id . '-' . $entry->row_name;
-                $rowLetter = $rowLetterMap[$mapKey] ?? '';
-                $whPrefix = \App\Models\Warehouse::getPrefix($entry->warehouse_id, $entry->warehouse_name, $entry->row_name);
-
-                // Expand: one row per pallet with sequential carton fill
-                $maxPerPallet = $entry->cartons_per_pallet ?? null;
-                $totalUnits = (float) $entry->units;
-                $totalQty = (float) $entry->quantity;
-                $totalBalance = (float) $entry->balance_quantity;
-                $remainingUnits = $totalUnits;
-                $assignedQty = 0.0;
-                $assignedBalance = 0.0;
-
-                $palletCapacity = (int) ($entry->pallet_capacity ?? 0);
-                // Expand to the full pallet_end to ensure all units are distributed correctly (30 per pallet)
-                // without dumping the remainder into the last pallet due to physical capacity constraints.
-                $actualEnd = $entry->pallet_end;
-                $numPallets = $actualEnd - $entry->pallet_start + 1;
-
-                $itemDispatches = $dispatchSums->get($entry->id) ?? collect();
-                $transferOutTotal = $transferSums->has($entry->id) ? (float) $transferSums->get($entry->id)->qty_out : 0;
-
-                $palletClones = [];
-                for ($p = $entry->pallet_start; $p <= $actualEnd; $p++) {
-                    $clone = clone $entry;
-                    $clone->pallet_start = $p;
-                    $clone->pallet_end = $p;
-                    $clone->pallets_used = 1;
-                    $isLast = ($p == $actualEnd);
-
-                    if ($maxPerPallet) {
-                        $perPalletUnits = min($maxPerPallet, $remainingUnits);
-                    } else {
-                        $perPalletUnits = $numPallets > 0 ? $entry->units / $numPallets : $entry->units;
-                    }
-                    $ratio = $totalUnits > 0 ? $perPalletUnits / $totalUnits : 0;
-                    
-                    $originalQty = $isLast ? $totalQty - $assignedQty : round($ratio * $totalQty, 4);
-
-                    $palletDispatch = $itemDispatches->firstWhere('pallet_position', $p);
-                    $qtyOut = $palletDispatch ? (float) $palletDispatch->qty_out : 0;
-
-                    if ($transferOutTotal > 0) {
-                        $canTake = min(max(0, $originalQty - $qtyOut), $transferOutTotal);
-                        $qtyOut += $canTake;
-                        $transferOutTotal -= $canTake;
-                    }
-
-                    $clone->units = $perPalletUnits;
-                    $clone->quantity = $originalQty;
-                    $clone->balance_quantity = max(0, $originalQty - $qtyOut);
-                    
-                    $remainingUnits -= $perPalletUnits;
-                    $assignedQty += $clone->quantity;
-
-                    // Cap the displayed pallet number to the physical capacity to prevent fake locations like A011, A012
-                    $displayP = ($palletCapacity > 0 && $p > $palletCapacity) ? $palletCapacity : $p;
-                    $psPadded = str_pad($displayP, $rowDigitsMap[$mapKey] ?? 3, '0', STR_PAD_LEFT);
-                    if ($rowLetter) {
-                        $clone->warehouse_display = "{$whPrefix}.{$rowLetter}{$psPadded}";
-                    } else {
-                        $parts = preg_split('/ to /i', $entry->row_name);
-                        $firstPallet = trim($parts[0]);
-                        if (preg_match('/^(.*?)(\d+)$/', $firstPallet, $matches)) {
-                            $prefix = $matches[1];
-                            $startNum = (int)$matches[2];
-                            $digits = strlen($matches[2]);
-                            $actualNum = $startNum + ($displayP - 1);
-                            $clone->warehouse_display = $prefix . sprintf("%0{$digits}d", $actualNum);
-                        } else {
-                            $clone->warehouse_display = $firstPallet . ($displayP > 1 ? ' - P' . $displayP : '');
-                        }
-                    }
-                    $palletClones[] = $clone;
-                }
-
-                $this->reconcileLedgerPalletBalances($palletClones, $totalBalance);
-                foreach ($palletClones as $clone) {
-                    $expandedInbound->push($clone);
-                }
-            } else {
-                if ($entry->pallet_start !== null && $entry->warehouse_id && $entry->row_name) {
-                    $mapKey = $entry->warehouse_id . '-' . $entry->row_name;
-                    $rowLetter = $rowLetterMap[$mapKey] ?? '';
-                    if ($rowLetter) {
-                        $whPrefix = \App\Models\Warehouse::getPrefix($entry->warehouse_id, $entry->warehouse_name, $entry->row_name);
-                        $psPadded = str_pad((int)$entry->pallet_start, $rowDigitsMap[$mapKey] ?? 3, '0', STR_PAD_LEFT);
-                        $entry->warehouse_display = "{$whPrefix}.{$rowLetter}{$psPadded}";
-                    } else {
-                        $parts = preg_split('/ to /i', $entry->row_name);
-                        $firstPallet = trim($parts[0]);
-                        if (preg_match('/^(.*?)(\d+)$/', $firstPallet, $matches)) {
-                            $prefix = $matches[1];
-                            $startNum = (int)$matches[2];
-                            $digits = strlen($matches[2]);
-                            $actualNum = $startNum + ((int)$entry->pallet_start - 1);
-                            $entry->warehouse_display = $prefix . sprintf("%0{$digits}d", $actualNum);
-                        } else {
-                            $entry->warehouse_display = $firstPallet;
-                        }
-                    }
-                }
-                $expandedInbound->push($entry);
-            }
-        }
-        $inboundData = $expandedInbound;
+        $inboundData = $this->expandLedgerInboundEntries($inboundData);
 
         // ===== OUTBOUND ENTRIES =====
         $outboundQuery = DB::table('stock_out_items')
