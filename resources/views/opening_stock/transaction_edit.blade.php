@@ -372,8 +372,10 @@ function addRow(prefilled = null) {
     <input type="text"
            class="form-control form-control-sm product-input"
            value="${prodTitle}"
+           data-selected-label="${prodTitle}"
            placeholder="Search product"
-           autocomplete="off">
+           autocomplete="off"
+           ${prefilled && prefilled.is_dispatched ? 'readonly' : ''}>
 </div>
 <input type="hidden"
        name="items[${rowIndex}][product_id]"
@@ -444,9 +446,16 @@ function addRow(prefilled = null) {
 </td>
 
 <td>
-<button type="button"
-        class="btn btn-sm btn-danger removeRow"
-        ${prefilled && prefilled.is_dispatched ? 'disabled' : ''}>×</button>
+<div class="d-flex gap-1">
+    <button type="button"
+            class="btn btn-sm btn-outline-secondary edit-batch-btn"
+            title="Edit Batch &amp; Expiry">
+        <i class="bi bi-upc-scan"></i>
+    </button>
+    <button type="button"
+            class="btn btn-sm btn-danger removeRow"
+            ${prefilled && prefilled.is_dispatched ? 'disabled' : ''}>×</button>
+</div>
 </td>
 
 <input type="hidden" name="items[${rowIndex}][sap_batch]" value="${prefilled && prefilled.sap_batch ? escapeHtml(prefilled.sap_batch) : ''}">
@@ -488,21 +497,27 @@ document.getElementById('global_warehouse_id').addEventListener('change', functi
 /* ================= CUSTOM PRODUCT AUTOCOMPLETE ================= */
 let activeAutocompleteInput = null;
 
-function renderAutocomplete(input) {
+function renderAutocomplete(input, showAllOnSelected = false) {
+    if (input.readOnly) return;
     activeAutocompleteInput = input;
     const globalDropdown = document.getElementById('global-product-autocomplete');
-    const query = input.value.trim().toLowerCase();
+    let query = input.value.trim().toLowerCase();
+
+    if (showAllOnSelected && input.dataset.selectedLabel && input.value.trim() === input.dataset.selectedLabel.trim()) {
+        query = '';
+    }
 
     const rect = input.getBoundingClientRect();
     globalDropdown.style.top = rect.bottom + 'px';
     globalDropdown.style.left = rect.left + 'px';
-    globalDropdown.style.width = rect.width + 'px';
+    globalDropdown.style.width = Math.max(rect.width, 300) + 'px';
 
     const matches = products.filter(p => {
         if (!query) return true;
         const nameMatch = p.name && p.name.toLowerCase().includes(query);
         const codeMatch = p.item_code && p.item_code.toLowerCase().includes(query);
-        return nameMatch || codeMatch;
+        const fullLabel = `${p.name || ''}${p.item_code ? ' (' + p.item_code + ')' : ''}`.toLowerCase();
+        return nameMatch || codeMatch || fullLabel.includes(query);
     });
 
     if (matches.length === 0) {
@@ -511,15 +526,17 @@ function renderAutocomplete(input) {
         return;
     }
 
+    const currentProductId = input.closest('tr')?.querySelector('.product-id')?.value;
     let itemsHtml = '';
     matches.forEach(p => {
-        itemsHtml += `<button type="button" class="dropdown-item small text-truncate select-autocomplete-product" 
+        const isCurrent = currentProductId && String(currentProductId) === String(p.id);
+        itemsHtml += `<button type="button" class="dropdown-item small text-truncate select-autocomplete-product ${isCurrent ? 'active' : ''}" 
             data-id="${p.id}" 
-            data-name="${p.name}" 
-            data-code="${p.item_code}" 
+            data-name="${escapeHtml(p.name)}" 
+            data-code="${escapeHtml(p.item_code)}" 
             data-pack="${p.pack_size}" 
             data-cartons="${p.cartons_per_pallet || ''}">
-            <strong>${p.name}</strong> (${p.item_code})
+            <strong>${escapeHtml(p.name)}</strong> (${escapeHtml(p.item_code)})
         </button>`;
     });
 
@@ -529,23 +546,41 @@ function renderAutocomplete(input) {
 
 document.addEventListener('input', function (e) {
     if (e.target.classList.contains('product-input')) {
-        renderAutocomplete(e.target);
+        renderAutocomplete(e.target, false);
     }
 });
 
 document.addEventListener('focusin', function (e) {
     if (e.target.classList.contains('product-input')) {
-        renderAutocomplete(e.target);
+        renderAutocomplete(e.target, true);
     }
 });
 
 document.addEventListener('click', function (e) {
     if (e.target.classList.contains('product-input')) {
-        renderAutocomplete(e.target);
+        renderAutocomplete(e.target, true);
     }
 });
 
+function openBatchModalForRow(row) {
+    activeRow = row;
+    document.querySelector('.modal-sap').value = row.querySelector('input[name$="[sap_batch]"]')?.value || '';
+    document.querySelector('.modal-vendor').value = row.querySelector('input[name$="[vendor_batch]"]')?.value || '';
+    document.querySelector('.modal-ibd').value = row.querySelector('input[name$="[ibd_no]"]')?.value || '';
+    document.querySelector('.modal-po').value = row.querySelector('input[name$="[po_no]"]')?.value || '';
+    document.querySelector('.modal-mfg').value = row.querySelector('input[name$="[mfg_date]"]')?.value || '';
+    document.querySelector('.modal-expiry').value = row.querySelector('input[name$="[expiry_date]"]')?.value || '';
+
+    new bootstrap.Modal(document.getElementById('batchModal')).show();
+}
+
 document.addEventListener('click', function (e) {
+    const batchBtn = e.target.closest('.edit-batch-btn');
+    if (batchBtn) {
+        openBatchModalForRow(batchBtn.closest('tr'));
+        return;
+    }
+
     const item = e.target.closest('.select-autocomplete-product');
     if (item && activeAutocompleteInput) {
         const input = activeAutocompleteInput;
@@ -558,15 +593,21 @@ document.addEventListener('click', function (e) {
         const pPack = item.dataset.pack;
         const pCartons = item.dataset.cartons;
 
-        input.value = `${pName} (${pCode})`;
+        const selectedText = pCode ? `${pName} (${pCode})` : pName;
+        input.value = selectedText;
+        input.dataset.selectedLabel = selectedText;
         row.querySelector('.product-id').value = pId;
         row.querySelector('.pack-size').value = pPack;
         row.querySelector('.product-code').value = pCode;
         row.querySelector('.pallets-per-packing').value = pCartons;
 
+        const units = Number(row.querySelector('.units').value || 0);
+        const pack = Number(pPack || 0);
+        const totalQty = units * pack;
+        row.querySelector('.total-qty').value = units > 0 ? (Number.isInteger(totalQty) ? totalQty : parseFloat(totalQty.toFixed(3))) : '';
+
         const palletsInput = row.querySelector('.pallets-used');
         if (pCartons) {
-            const units = Number(row.querySelector('.units').value || 0);
             palletsInput.value = units > 0 ? Math.ceil(units / Number(pCartons)) : '';
             palletsInput.placeholder = 'Auto (' + pCartons + ' ctn/pallet)';
         } else {
@@ -576,16 +617,7 @@ document.addEventListener('click', function (e) {
         globalDropdown.innerHTML = '';
         globalDropdown.style.display = 'none';
 
-        activeRow = row;
-
-        document.querySelector('.modal-sap').value = '';
-        document.querySelector('.modal-vendor').value = '';
-        document.querySelector('.modal-ibd').value = '';
-        document.querySelector('.modal-po').value = '';
-        document.querySelector('.modal-mfg').value = '';
-        document.querySelector('.modal-expiry').value = '';
-
-        new bootstrap.Modal(document.getElementById('batchModal')).show();
+        openBatchModalForRow(row);
         return;
     }
 
